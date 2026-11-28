@@ -27,7 +27,7 @@
 
 | Mode | Planner | Reads untrusted text | Cost | Use |
 |---|---|---|---|---|
-| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | ~$0.1–0.5 per incident (measured in `eval/`) | best decisions; demo |
+| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | about $0.05 per incident (measured: `eval/RESULTS.md`) | best decisions; demo |
 | `LLM=ollama` | `qwen2.5:3b` (local) picks one of the code-built options | same local model, JSON-schema constrained | $0 | runs offline on a 16 GB laptop with no GPU |
 | `LLM=fake` | deterministic rules | deterministic rules | $0 | tests and CI |
 
@@ -67,5 +67,5 @@ Claude Opus 5.5 and Claude Haiku 5.5 (Anthropic API) in Claude mode; qwen2.5:3b 
 
 - **Less context, better answers.** Datadog's Bits AI SRE team found more raw telemetry made answers worse; NIGHTSHIFT gives the planner compact, code-written evidence and lets it ask for detail.
 - **Escalation is a correct outcome.** When no hypothesis is validated, the agent does nothing to the system and sends the evidence packet.
-- **A message never triggers remediation.** Emails and documents become evidence; only measurements open and justify actions.
+- **A message never triggers remediation.** Emails to the on-call address (the Mailpit inbox in the sandbox) are watched as UNTRUSTED intake: with the service healthy they are triaged, red-flagged and recorded without paging anyone; during an incident they are attached as evidence. Only measurements open and justify actions.
 - Decision records: [docs/decisions/](docs/decisions/).
