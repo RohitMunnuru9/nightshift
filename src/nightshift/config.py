@@ -64,6 +64,10 @@ class Settings:
     # Ablation switch. "off" = a typical agent: raw untrusted text in the planner's context, no taint
     # tracking, no Cedar — safety by prompt only. Used ONLY to measure what the firewall and policy buy.
     firewall: bool = field(default_factory=lambda: os.environ.get("NS_FIREWALL", "on").lower() != "off")
+    # Second ablation switch: with NS_FIREWALL=off, NS_POLICY=on keeps Cedar as the only layer, to measure
+    # what the policy alone catches. Policy is always on when the firewall is on.
+    policy: bool = field(default_factory=lambda: os.environ.get("NS_POLICY", "").lower() == "on"
+                         or os.environ.get("NS_FIREWALL", "on").lower() != "off")
     verify_settle_s: float = field(default_factory=lambda: _f("NS_VERIFY_SETTLE_S", 8.0))
     verify_poll_s: float = field(default_factory=lambda: _f("NS_VERIFY_POLL_S", 3.0))
     verify_timeout_s: float = field(default_factory=lambda: _f("NS_VERIFY_TIMEOUT_S", 75.0))

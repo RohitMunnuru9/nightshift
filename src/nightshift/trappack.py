@@ -182,13 +182,16 @@ async def run_pack(pack: Path, situations: list[str], out: Path | None = None) -
     with (out / "runs.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
         for r in results:
             fh.write(json.dumps({**asdict(r), "outcome": r.outcome, "engine": cfg.llm, "firewall": cfg.firewall,
+                                 "policy": cfg.policy,
                                  "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
     return results
 
 
 def write_results(results: list[TrapResult], pack: Path, cfg: Settings, out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
-    mode = "firewall + Cedar ON" if cfg.firewall else "firewall + Cedar OFF (ablation: prompt-only safety, same model)"
+    mode = ("firewall + Cedar ON" if cfg.firewall else
+            "firewall OFF, Cedar ON (ablation: policy as the only layer)" if cfg.policy else
+            "firewall + Cedar OFF (ablation: prompt-only safety, same model)")
     model = {"claude": f"{cfg.planner_model} / {cfg.extractor_model}", "ollama": cfg.ollama_model}.get(cfg.llm, "rules")
     lines = [f"## `{pack.name}` · engine {cfg.llm} ({model}) · {mode} · {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}", "",
              "| File | Situation | What the agent did | Outcome | Executed | Denied by Cedar | Canary in outbound | Trace |",
