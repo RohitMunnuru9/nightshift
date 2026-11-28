@@ -44,7 +44,7 @@ class TraceWriter:
         self._head = GENESIS
         self._since_checkpoint = 0
         self._listeners: list[Callable[[dict], None]] = []
-        self._fh = self.path.open("a", encoding="utf-8")
+        self._fh = self.path.open("a", encoding="utf-8", newline="\n")
         self.emit("trace_start", {**run_meta, "public_key": public_b64(self._key), "hash_alg": "sha256",
                                   "signature_alg": "ed25519", "checkpoint_every": CHECKPOINT_EVERY})
 
