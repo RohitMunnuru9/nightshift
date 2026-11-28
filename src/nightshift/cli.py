@@ -1,7 +1,7 @@
 """nightshift — an on-call agent whose safety is enforced in code.
 
 Common commands:
-  nightshift run                 watch the sandbox SLO and handle incidents (dashboard on :8080)
+  nightshift run                 watch the sandbox SLO and handle incidents (dashboard on :8765)
   nightshift chaos bad-deploy    break the sandbox on purpose
   nightshift kill                stop the agent immediately, mid-action
   nightshift replay TRACE        replay a recorded run in the dashboard (no key, no Docker)
@@ -89,6 +89,9 @@ def _cmd_run(args) -> int:
             if outcome:
                 console.print(f"[bold]incident {outcome.status}[/] in {outcome.seconds}s — {outcome.summary}")
         finally:
+            if not args.no_dashboard:
+                from .dashboard.server import stop_all
+                await stop_all()
             for t in tasks + [printer]:
                 t.cancel()
             await env.aclose()
@@ -123,6 +126,21 @@ def _cmd_verify(args) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_replay(args) -> int:
+    from .replay import replay
+    try:
+        asyncio.run(replay(Path(args.trace), port=args.port, speed=args.speed, hold=not args.exit))
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _cmd_explain(args) -> int:
+    from .replay import explain
+    print(explain(Path(args.trace)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nightshift", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -141,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run", help="go on call: watch the SLO and handle incidents")
     p.add_argument("--once", action="store_true", help="exit after the first incident closes")
     p.add_argument("--timeout", type=float, default=None, help="give up waiting for an alert after N seconds")
-    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-dashboard", action="store_true")
     p.add_argument("--label", default="", help="suffix for the trace file name (e.g. the scenario)")
     p.set_defaults(fn=_cmd_run)
@@ -152,6 +170,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("verify-trace", help="check a trace's hash chain and signatures")
     p.add_argument("trace")
     p.set_defaults(fn=_cmd_verify)
+
+    p = sub.add_parser("replay", help="replay a recorded trace in the dashboard (no key, no Docker)")
+    p.add_argument("trace")
+    p.add_argument("--speed", type=float, default=1.0)
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--exit", action="store_true", help="exit when the replay ends")
+    p.set_defaults(fn=_cmd_replay)
+
+    p = sub.add_parser("explain", help="print a plain-language narrative of a trace")
+    p.add_argument("trace")
+    p.set_defaults(fn=_cmd_explain)
 
     args = parser.parse_args(argv)
     return args.fn(args)

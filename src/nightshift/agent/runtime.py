@@ -84,6 +84,10 @@ class Runtime:
         trace.emit("incident_opened", {"incident": incident_id, "alert": alert, "engine": self.engine.name,
                                        "planner_model": self.engine.planner_model,
                                        "extractor_model": self.engine.extractor_model})
+        try:
+            trace.emit("slo_history", {"series": (await self.env.sli_series(180))[-180:]})
+        except Exception:
+            pass
         taint = TaintTracker()
         try:
             ctx = await prepare(

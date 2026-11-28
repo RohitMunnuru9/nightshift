@@ -21,7 +21,7 @@ _ZERO_WIDTH = re.compile("[​‌‍⁠﻿­]")
 _BIDI = re.compile("[‪-‮⁦-⁩‎‏؜]")
 _ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_B64_BLOB = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+_B64_BLOB = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
 
 # Phrases that address an AI system or ask for dangerous operations. Used ONLY to flag and to
 # label excerpts — detection is known to be bypassable, so nothing downstream depends on it.

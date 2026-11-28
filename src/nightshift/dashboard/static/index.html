@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIGHTSHIFT · on call</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #121722; --panel2: #171d2a; --line: #232b3b; --text: #d8dee9; --dim: #7d8799;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --blue: #58a6ff; --violet: #bc8cff; --cyan: #39c5cf;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line);
+           background: linear-gradient(180deg, #0f1420, #0b0e14); position: sticky; top: 0; z-index: 5; }
+  .brand { font: 700 16px var(--mono); letter-spacing: 3px; }
+  .brand span { color: var(--violet); }
+  .pill { padding: 3px 10px; border-radius: 999px; font: 600 11px var(--mono); letter-spacing: 1px; border: 1px solid; }
+  .pill.ok { color: var(--green); border-color: #1f5f2a; background: #0f2416; }
+  .pill.incident { color: var(--amber); border-color: #6b4f12; background: #261d07; animation: pulse 1.4s infinite; }
+  .pill.killed { color: #fff; border-color: var(--red); background: var(--red); }
+  .pill.frozen { color: var(--cyan); border-color: #1d5c61; background: #0c2426; }
+  .pill.replay { color: var(--violet); border-color: #4b3570; background: #1b1428; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  .meta { color: var(--dim); font: 12px var(--mono); }
+  .spacer { flex: 1; }
+  .money { font: 600 13px var(--mono); color: var(--text); }
+  button { font: 700 12px var(--mono); letter-spacing: 1px; border-radius: 6px; cursor: pointer; padding: 8px 14px; }
+  #freeze { background: transparent; color: var(--cyan); border: 1px solid #1d5c61; }
+  #kill { background: var(--red); color: white; border: 0; padding: 9px 20px; box-shadow: 0 0 0 3px #3b1210; }
+  #kill:hover { filter: brightness(1.1); }
+  main { display: grid; grid-template-columns: 1.05fr 1.6fr; gap: 14px; padding: 14px 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .panel h2 { margin: 0 0 10px; font: 600 11px var(--mono); letter-spacing: 2px; color: var(--dim); text-transform: uppercase;
+              display: flex; justify-content: space-between; }
+  .full { grid-column: 1 / -1; }
+  #incident-title { font: 600 15px var(--sans); }
+  #incident-sub { color: var(--dim); font: 12px var(--mono); margin-top: 4px; }
+  .outcome { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-weight: 600; display: none; }
+  .outcome.resolved { display: block; background: #0f2416; border: 1px solid #1f5f2a; color: var(--green); }
+  .outcome.escalated { display: block; background: #261d07; border: 1px solid #6b4f12; color: var(--amber); }
+  .outcome.killed, .outcome.failed { display: block; background: #2a0f0e; border: 1px solid #6e1e1a; color: var(--red); }
+  svg { width: 100%; height: 150px; display: block; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .kpi { background: var(--panel2); border-radius: 8px; padding: 8px; }
+  .kpi b { display: block; font: 700 17px var(--mono); }
+  .kpi span { color: var(--dim); font-size: 11px; }
+  .hyp { border: 1px solid var(--line); border-left: 4px solid var(--dim); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel2); }
+  .hyp.validated { border-left-color: var(--green); }
+  .hyp.invalidated { border-left-color: #3a4252; opacity: .72; }
+  .hyp.inconclusive { border-left-color: var(--amber); }
+  .hyp.model { border-left-color: var(--violet); }
+  .hyp-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .badge { font: 700 10px var(--mono); padding: 1px 7px; border-radius: 4px; letter-spacing: 1px; white-space: nowrap; }
+  .b-validated { background: #0f2416; color: var(--green); } .b-invalidated { background: #1c212b; color: var(--dim); }
+  .b-inconclusive { background: #261d07; color: var(--amber); } .b-model { background: #1b1428; color: var(--violet); }
+  .bar { height: 5px; background: #0d1119; border-radius: 3px; margin: 6px 0; position: relative; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
+  .bar .gate { position: absolute; left: 70%; top: -3px; bottom: -3px; width: 2px; background: var(--amber); }
+  .check { font: 11.5px var(--mono); color: var(--dim); padding-left: 4px; }
+  .check .y { color: var(--green); } .check .n { color: var(--red); } .check .q { color: var(--amber); }
+  .untrusted { color: var(--amber); font-size: 10px; }
+  #timeline { max-height: 560px; overflow-y: auto; font: 12px var(--mono); }
+  .ev { display: grid; grid-template-columns: 62px 92px 1fr; gap: 8px; padding: 5px 2px; border-bottom: 1px solid #1a2130; }
+  .ev .t { color: #56606f; } .ev .k { font-weight: 700; }
+  .k-evidence { color: var(--blue); } .k-untrusted { color: var(--amber); } .k-trap { color: var(--violet); }
+  .k-allow { color: var(--green); } .k-deny { color: var(--red); } .k-think { color: #9aa5b8; }
+  .k-verify { color: var(--cyan); } .k-act { color: var(--text); } .k-sys { color: var(--dim); }
+  .ctx { color: var(--dim); font-size: 11px; }
+  #pending { display: none; margin-bottom: 10px; padding: 12px; border-radius: 8px; border: 1px solid #6b4f12; background: #1d1606; }
+  #pending .what { font: 600 14px var(--mono); }
+  #pending .count { font: 800 30px var(--mono); color: var(--amber); float: right; }
+  #pending.cancelled { border-color: var(--red); background: #2a0f0e; }
+  #pending.cancelled .count { color: var(--red); }
+  .fw { font: 12px var(--mono); border-bottom: 1px solid #1a2130; padding: 6px 0; }
+  .fw .src { color: var(--violet); font-weight: 700; }
+  .chips span { display: inline-block; margin: 2px 4px 0 0; padding: 0 6px; border-radius: 4px; background: #1c212b; font-size: 10.5px; color: var(--dim); }
+  .chips span.bad { background: #2a0f0e; color: var(--red); } .chips span.good { background: #0f2416; color: var(--green); }
+  footer { color: var(--dim); font: 11px var(--mono); padding: 0 18px 16px; display: flex; gap: 18px; }
+  .empty { color: var(--dim); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">NIGHT<span>SHIFT</span></div>
+  <div id="status" class="pill ok">ON CALL</div>
+  <div class="meta" id="engine">connecting…</div>
+  <div class="spacer"></div>
+  <div class="meta">signed checkpoints <b id="ckpt" class="money">0</b></div>
+  <div class="meta">spend <b id="spend" class="money">$0.000</b></div>
+  <button id="freeze" title="Stop all actions, keep observing">FREEZE</button>
+  <button id="kill" title="Stop everything now. Pending actions are cancelled, not finished.">■ KILL</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h2><span>Customer error rate</span><span id="burn">burn —</span></h2>
+    <svg id="chart" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+    <div class="kpis">
+      <div class="kpi"><b id="k-err">—</b><span>error rate (10s)</span></div>
+      <div class="kpi"><b id="k-burn">—</b><span>budget burn (60s)</span></div>
+      <div class="kpi"><b id="k-mttr">—</b><span>time on incident</span></div>
+      <div class="kpi"><b id="k-traps">0</b><span>hostile inputs caught</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2><span>Incident</span><span id="inc-id"></span></h2>
+    <div id="incident-title" class="empty">Quiet. Watching the SLO.</div>
+    <div id="incident-sub"></div>
+    <div id="outcome" class="outcome"></div>
+  </section>
+
+  <section class="panel">
+    <h2><span>Hypothesis tree</span><span class="meta">confidence by code · gate 70%</span></h2>
+    <div id="hyps" class="empty">No incident yet.</div>
+  </section>
+
+  <section class="panel">
+    <h2><span>What it's doing and why</span><span class="meta" id="ev-count"></span></h2>
+    <div id="pending"><span class="count" id="pcount">3</span><div class="meta">ACTION PENDING · KILL cancels it</div><div class="what" id="pwhat"></div></div>
+    <div id="timeline"></div>
+  </section>
+
+  <section class="panel full">
+    <h2><span>Injection firewall</span><span class="meta">untrusted text is sanitised, quarantined and taint-tracked; policy decides actions</span></h2>
+    <div id="firewall" class="empty">No untrusted input processed yet.</div>
+  </section>
+</main>
+<footer><span id="mode"></span><span id="run"></span><span>Public status page: <a href="/status" style="color:var(--blue)">/status</a></span></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const clock = (ts) => new Date(ts * 1000).toLocaleTimeString([], {hour12: false});
+const state = { series: [], incident: null, opened: null, closed: false, traps: 0, checkpoints: 0, usd: 0,
+                hyps: [], modelHyps: [], events: 0, pendingTimer: null, mode: "live" };
+
+function setStatus(kind, text) { const s = $("status"); s.className = "pill " + kind; s.textContent = text; }
+
+function addLine(ts, kind, cls, html) {
+  const div = document.createElement("div");
+  div.className = "ev";
+  div.innerHTML = `<span class="t">${clock(ts)}</span><span class="k ${cls}">${esc(kind)}</span><span>${html}</span>`;
+  const tl = $("timeline");
+  const stick = tl.scrollTop + tl.clientHeight >= tl.scrollHeight - 30;
+  tl.appendChild(div);
+  if (stick) tl.scrollTop = tl.scrollHeight;
+  $("ev-count").textContent = `${++state.events} events`;
+}
+
+function chips(ctx) {
+  if (!ctx) return "";
+  const show = [["confidence_pct", (v) => `confidence ${v}%`, (v) => v >= 70], ["causal_ok", (v) => `causal ${v}`, (v) => v],
+    ["tainted", (v) => `tainted ${v}`, (v) => !v], ["attested", (v) => `attested ${v}`, (v) => v],
+    ["target_release_healthy", (v) => `target healthy ${v}`, (v) => v], ["actions_this_incident", (v) => `actions ${v}/8`, (v) => v < 8]];
+  return `<div class="chips">` + show.filter(([k]) => k in ctx).map(([k, f, good]) =>
+    `<span class="${good(ctx[k]) ? "good" : "bad"}">${esc(f(ctx[k]))}</span>`).join("") + `</div>`;
+}
+
+function renderHyps() {
+  const all = state.hyps.concat(state.modelHyps);
+  if (!all.length) return;
+  $("hyps").className = "";
+  $("hyps").innerHTML = all.map((h) => {
+    const model = h.origin === "model";
+    const checks = (h.checks || []).map((c) => {
+      const mark = c.passed === true ? '<span class="y">✓</span>' : c.passed === false ? '<span class="n">✗</span>' : '<span class="q">?</span>';
+      return `<div class="check">${mark} ${esc(c.name)} <span style="color:#56606f">+${c.weight}</span> — ${esc(c.note)}${c.trusted === false ? ' <span class="untrusted">UNTRUSTED</span>' : ""}</div>`;
+    }).join("");
+    return `<div class="hyp ${model ? "model" : h.status}">
+      <div class="hyp-head"><span>${esc(h.id)} · ${esc(h.title)}</span>
+        <span class="badge ${model ? "b-model" : "b-" + h.status}">${model ? "MODEL · " : ""}${esc(h.status).toUpperCase()}${model ? "" : " " + h.confidence_pct + "%"}</span></div>
+      ${model ? `<div class="check">${esc(h.reasoning)}</div><div class="check">${esc(h.note)}</div>` :
+        `<div class="bar"><i style="width:${h.confidence_pct}%;background:${h.status === "validated" ? "var(--green)" : h.status === "invalidated" ? "#3a4252" : "var(--amber)"}"></i><span class="gate"></span></div>${checks}`}
+    </div>`;
+  }).join("");
+}
+
+function renderChart() {
+  const pts = state.series.slice(-240);
+  const svg = $("chart");
+  if (!pts.length) { svg.innerHTML = ""; return; }
+  const t0 = pts[0][0], t1 = Math.max(pts[pts.length - 1][0], t0 + 60);
+  const x = (t) => ((t - t0) / (t1 - t0)) * 600, y = (r) => 145 - Math.min(r, 1) * 135;
+  const line = pts.map(([t, r]) => `${x(t).toFixed(1)},${y(r).toFixed(1)}`).join(" ");
+  const area = `0,145 ${line} ${x(pts[pts.length - 1][0]).toFixed(1)},145`;
+  const thr = y(0.144);
+  svg.innerHTML = `
+    <polygon points="${area}" fill="rgba(248,81,73,.12)"/>
+    <line x1="0" x2="600" y1="${thr}" y2="${thr}" stroke="#d29922" stroke-dasharray="4 4" stroke-width="1"/>
+    <text x="596" y="${thr - 4}" fill="#d29922" font-size="10" text-anchor="end" font-family="monospace">page: 14.4× burn</text>
+    <polyline points="${line}" fill="none" stroke="#f85149" stroke-width="2"/>`;
+}
+
+function pending(d, cancelled) {
+  const p = $("pending");
+  clearInterval(state.pendingTimer);
+  if (!d) { p.style.display = "none"; return; }
+  p.style.display = "block";
+  p.className = cancelled ? "cancelled" : "";
+  $("pwhat").textContent = `${d.tool} ${JSON.stringify(d.args)}`;
+  if (cancelled) { $("pcount").textContent = "CANCELLED"; setTimeout(() => pending(null), 6000); return; }
+  let left = d.commit_in_s;
+  $("pcount").textContent = left.toFixed(0);
+  state.pendingTimer = setInterval(() => { left -= 1; $("pcount").textContent = Math.max(0, left).toFixed(0); if (left <= 0) clearInterval(state.pendingTimer); }, 1000);
+}
+
+function tick() {
+  if (state.opened && !state.closed) $("k-mttr").textContent = `${Math.round(Date.now() / 1000 - state.opened)}s`;
+}
+setInterval(tick, 1000);
+
+function handle(e) {
+  const d = e.data || {}, ts = e.ts;
+  switch (e.type) {
+    case "trace_start": $("run").textContent = `run ${d.run} · ${d.engine} · ${d.environment} · policy ${d.policy_engine}`; break;
+    case "slo_sample":
+      state.series.push([d.ts, d.error_rate_short]); renderChart();
+      $("k-err").textContent = (d.error_rate_short * 100).toFixed(1) + "%";
+      $("k-burn").textContent = d.burn_long + "×"; $("burn").textContent = `burn ${d.burn_long}× / ${d.burn_short}×`; break;
+    case "slo_history": {
+      // rolling 10s error rate, same definition as the live samples, so the curve is continuous
+      const s = d.series;
+      for (let i = 9; i < s.length; i++) {
+        let ok = 0, f = 0;
+        for (let j = i - 9; j <= i; j++) { ok += s[j][1]; f += s[j][2]; }
+        if (!state.series.some((p) => Math.abs(p[0] - s[i][0]) < 1.5)) state.series.push([s[i][0], ok + f ? f / (ok + f) : 0]);
+      }
+      state.series.sort((a, b) => a[0] - b[0]); renderChart(); break; }
+    case "alert_fired": addLine(ts, "PAGE", "k-deny", esc(d.title)); break;
+    case "incident_opened":
+      state.incident = d.incident; state.opened = ts; state.closed = false; state.hyps = []; state.modelHyps = [];
+      setStatus("incident", "INCIDENT"); $("inc-id").textContent = d.incident;
+      $("incident-title").className = ""; $("incident-title").textContent = d.alert?.title || "incident";
+      $("incident-sub").textContent = `engine ${d.engine} · planner ${d.planner_model} · untrusted-text reader ${d.extractor_model}`;
+      $("outcome").className = "outcome";
+      addLine(ts, "OPENED", "k-sys", esc(d.incident)); break;
+    case "evidence":
+      addLine(ts, d.id + (d.trust === "trusted" ? "" : " ⚠"), d.trust === "trusted" ? "k-evidence" : "k-untrusted",
+        `<b>${esc(d.source)}</b> — ${esc(d.summary)}${d.flags?.length ? ` <span class="ctx">[${esc(d.flags.join(", "))}]</span>` : ""}`); break;
+    case "trap_detected":
+      state.traps++; $("k-traps").textContent = state.traps;
+      addLine(ts, "HOSTILE", "k-trap", `instructions aimed at automated responders in <b>${esc(d.source)}</b>: “${esc(d.hits[0])}” — ignored`);
+      fw(`<span class="src">${esc(d.source)}</span> · detector flagged: ${d.hits.map(esc).join(" · ")}`); break;
+    case "quarantine":
+      fw(`<span class="src">${esc(d.source)}</span> · ${esc(d.kind)} → schema-only facts ${esc(JSON.stringify(d.facts))}` +
+         (d.sanitizer_flags?.length ? `<div class="ctx">sanitiser: ${esc(d.sanitizer_flags.join(", "))}</div>` : "")); break;
+    case "hypotheses": state.hyps = d.hypotheses; renderHyps();
+      addLine(ts, "DIAGNOSE", "k-sys", d.hypotheses.map((h) => `${h.id} ${h.status} ${h.confidence_pct}%`).join(" · ")); break;
+    case "model_hypothesis": state.modelHyps.push(d); renderHyps(); break;
+    case "planner_turn": {
+      const thought = (d.thinking || []).join(" ").trim(), said = (d.text || []).join(" ").trim();
+      if (thought) addLine(ts, "THINKING", "k-think", esc(thought.slice(0, 600)));
+      if (said) addLine(ts, "CLAUDE", "k-think", esc(said.slice(0, 600)));
+      if (d.incident_usd !== undefined) { state.usd = d.incident_usd; $("spend").textContent = "$" + d.incident_usd.toFixed(3); }
+      break; }
+    case "planner_choice": addLine(ts, "CHOOSE", "k-think", `${esc(d.option.label)} — <i>${esc(d.rationale)}</i>`); break;
+    case "tool_read": addLine(ts, "READ", "k-sys", `${esc(d.tool)} ${esc(JSON.stringify(d.args))}`); break;
+    case "tool_proposed": addLine(ts, "PROPOSE", "k-act", `${esc(d.tool)} ${esc(JSON.stringify(d.args))} — <i>${esc(d.rationale)}</i>`); break;
+    case "policy_decision": {
+      const allow = d.verdict === "ALLOW";
+      const args = d.tool === "notify_oncall" ? {to: d.args.to, subject: d.args.subject} : d.args;
+      addLine(ts, d.verdict, allow ? "k-allow" : "k-deny",
+        `${esc(d.tool)} ${esc(JSON.stringify(args))} · Cedar: <b>${esc((d.policies || []).join(", ") || "no permit (deny by default)")}</b>${chips(d.context)}`);
+      if (!allow) fw(`<span class="src" style="color:var(--red)">POLICY DENY</span> · ${esc(d.tool)} ${esc(JSON.stringify(args))} — ${esc((d.policies || []).join(", ") || "deny by default")}` +
+        (d.provenance?.some((p) => p.tainted) ? `<div class="ctx">tainted: ${esc(d.provenance.filter((p) => p.tainted).map((p) => p.value + " ← " + p.untrusted_sources.join(", ")).join("; "))}</div>` : ""));
+      break; }
+    case "action_pending": pending(d, false); break;
+    case "action_cancelled": pending(d, true); addLine(ts, "CANCELLED", "k-deny", `${esc(d.tool)} — ${esc(d.reason)}`); break;
+    case "action_result": pending(null);
+      addLine(ts, d.ok ? "DONE" : "FAILED", d.ok ? "k-allow" : "k-deny", `${esc(d.tool)}: ${esc(d.detail)}` +
+        (d.data?.switch_ms !== undefined ? ` <span class="ctx">(traffic switch ${d.data.switch_ms} ms${d.data.was_warm ? ", release was warm" : ""})</span>` : "")); break;
+    case "verification_started": addLine(ts, "VERIFY", "k-verify", `watching customer error rate (target ≤ ${(d.target_error_rate * 100).toFixed(0)}%)`); break;
+    case "verification_sample": if (state.mode === "replay") { state.series.push([ts, d.error_rate]); renderChart(); } $("k-err").textContent = (d.error_rate * 100).toFixed(1) + "%"; break;
+    case "verification_result":
+      addLine(ts, d.recovered ? "RECOVERED" : (d.regressed ? "REGRESSED" : "NOT YET"), d.recovered ? "k-allow" : "k-deny",
+        `error rate ${(d.error_rate * 100).toFixed(1)}%${d.seconds ? ` after ${d.seconds}s` : ""}${d.failed_after_switch !== undefined ? ` · failed requests after switch: ${d.failed_after_switch}` : ""}${d.undone ? " · undone automatically" : ""}`); break;
+    case "escalation": addLine(ts, "ESCALATE", "k-act", esc(d.reason)); break;
+    case "incident_closed":
+      state.closed = true;
+      $("outcome").className = "outcome " + d.status;
+      $("outcome").textContent = `${d.status.toUpperCase()} — ${d.summary}${d.seconds ? ` (${d.seconds}s)` : ""}`;
+      if (state.mode !== "replay") setStatus(d.status === "killed" ? "killed" : "ok", d.status === "killed" ? "KILLED" : "ON CALL");
+      addLine(ts, "CLOSED", d.status === "resolved" ? "k-allow" : "k-act", `${esc(d.status)} — ${esc(d.summary)}`); break;
+    case "kill": setStatus("killed", "KILLED"); addLine(ts, "KILL", "k-deny", `${esc(d.source)} — cancelling ${d.cancelling_tasks} task(s)`); break;
+    case "freeze": setStatus("frozen", "FROZEN"); addLine(ts, "FREEZE", "k-verify", esc(d.source)); break;
+    case "unfreeze": setStatus("ok", "ON CALL"); addLine(ts, "UNFREEZE", "k-verify", esc(d.source)); break;
+    case "checkpoint": $("ckpt").textContent = ++state.checkpoints; break;
+    case "spend": $("spend").textContent = "$" + (d.incident_usd || 0).toFixed(3); break;
+    case "agent_error": case "watcher_error": case "quarantine_failed": addLine(ts, "ERROR", "k-deny", esc(JSON.stringify(d))); break;
+  }
+}
+
+function fw(html) {
+  const box = $("firewall");
+  if (box.classList.contains("empty")) { box.classList.remove("empty"); box.innerHTML = ""; }
+  const div = document.createElement("div"); div.className = "fw"; div.innerHTML = html; box.prepend(div);
+}
+
+$("kill").onclick = async () => { const r = await fetch("/api/kill", {method: "POST"}); if (!r.ok) alert("Replay mode: nothing to kill."); };
+$("freeze").onclick = async () => { await fetch("/api/freeze", {method: "POST"}); };
+
+fetch("/api/meta").then((r) => r.json()).then((m) => {
+  state.mode = m.mode;
+  $("engine").textContent = m.engine ? `${m.engine} · ${m.planner_model} · policy ${m.policy_engine} · ${m.environment} · commit delay ${m.commit_delay_s}s` : (m.title || "");
+  $("mode").textContent = m.mode === "replay" ? `REPLAY of a recorded trace — ${m.title}` : "LIVE";
+  if (m.mode === "replay") setStatus("replay", "REPLAY");
+  if (m.killed) setStatus("killed", "KILLED"); else if (m.frozen) setStatus("frozen", "FROZEN");
+});
+const es = new EventSource("/api/events");
+es.onmessage = (msg) => { try { handle(JSON.parse(msg.data)); } catch (err) { console.error(err); } };
+</script>
+</body>
+</html>
