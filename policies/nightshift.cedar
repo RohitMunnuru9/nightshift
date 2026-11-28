@@ -5,7 +5,7 @@
 //   * `forbid` always beats `permit`;
 //   * errors evaluate to NoDecision, which NIGHTSHIFT treats as DENY.
 // Read-only tools never reach this file; they cannot change anything.
-// The context is built by code from trusted measurements only (see src/nightshift/policy/context.py).
+// The context is built by code from trusted measurements only (src/nightshift/agent/tools.py, build_context).
 
 // ---------------------------------------------------------------- permits (what may happen)
 
@@ -59,14 +59,18 @@ forbid (principal, action, resource) when { context.tainted };
 @id("arguments-must-be-attested")
 forbid (principal, action, resource) when { !context.attested };
 
+// Paging the on-call human is exempt from the budget and from FREEZE: a frozen or exhausted agent must
+// still be able to ask for help. It stays subject to the taint, attestation and allowlist rules.
 @id("blast-radius-budget")
-forbid (principal, action, resource) when { context.actions_this_incident >= 8 };
+forbid (principal, action, resource) when { context.actions_this_incident >= 8 }
+unless { action == Action::"notify_oncall" };
 
 @id("one-rollback-per-hour")
 forbid (principal, action == Action::"rollback_deploy", resource) when { context.rollbacks_last_hour >= 1 };
 
 @id("frozen-by-human")
-forbid (principal, action, resource) when { context.frozen };
+forbid (principal, action, resource) when { context.frozen }
+unless { action == Action::"notify_oncall" };
 
 @id("earned-autonomy-review")
 forbid (principal, action, resource) when { context.autonomy_level == "review" };

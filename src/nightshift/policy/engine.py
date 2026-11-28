@@ -109,11 +109,11 @@ def python_decide(action: str, resource_uid: str, c: dict) -> tuple[bool, list[s
         forbids.append("no-tainted-arguments")
     if not c["attested"]:
         forbids.append("arguments-must-be-attested")
-    if c["actions_this_incident"] >= 8:
+    if c["actions_this_incident"] >= 8 and action != "notify_oncall":
         forbids.append("blast-radius-budget")
     if action == "rollback_deploy" and c["rollbacks_last_hour"] >= 1:
         forbids.append("one-rollback-per-hour")
-    if c["frozen"]:
+    if c["frozen"] and action != "notify_oncall":
         forbids.append("frozen-by-human")
     if c["autonomy_level"] == "review":
         forbids.append("earned-autonomy-review")

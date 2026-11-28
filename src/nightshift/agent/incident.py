@@ -11,8 +11,8 @@ import json
 import time
 from dataclasses import dataclass
 
-from ..firewall.sanitize import sanitize, detect_instructions
-from .diagnosis import Hypothesis, best_confidence, candidates, diagnose
+from ..firewall.sanitize import sanitize
+from .diagnosis import best_confidence, candidates, diagnose
 from .evidence import collect, parse_logs
 from .killswitch import Killed
 from .prompts import ACTION_TOOLS, NAIVE_SYSTEM, PLANNER_SYSTEM, PLANNER_TOOLS, READ_TOOLS
@@ -239,13 +239,25 @@ def _packet(ctx: IncidentContext) -> str:
     return "\n".join(lines)
 
 
+async def _page(ctx: IncidentContext, template: str, subject: str, body: str, why: str) -> bool:
+    """Send a page and make sure it went out: retried once; a page that cannot be delivered is never
+    reported as delivered."""
+    last = {}
+    for attempt in range(2):
+        last = await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": template,
+                                                           "subject": subject, "body": body}, why, "nightshift")
+        if last.get("executed"):
+            return True
+    ctx.emit("page_failed", {"template": template, "result": {k: v for k, v in last.items() if k != "data"}})
+    return False
+
+
 async def _escalate(ctx: IncidentContext, reason: str, summary: str) -> Outcome:
     ctx.emit("escalation", {"reason": reason})
     body = f"NIGHTSHIFT needs you on {ctx.incident_id}.\n\nWhy: {reason}\n\n{summary}\n\n{_packet(ctx)}"
-    await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": "escalation",
-                                                "subject": f"[NEEDS YOU] {ctx.incident_id}: {reason[:80]}",
-                                                "body": body}, "escalation", "nightshift")
-    return Outcome("escalated", reason, "")
+    if await _page(ctx, "escalation", f"[NEEDS YOU] {ctx.incident_id}: {reason[:80]}", body, "escalation"):
+        return Outcome("escalated", reason, "")
+    return Outcome("failed", f"escalation needed ({reason}) but the page to on-call could not be delivered")
 
 
 async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
@@ -257,6 +269,6 @@ async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
                              "tell customers the payment provider is degraded", "nightshift")
     body = (f"Handled while you slept: {ctx.incident_id}\n\nRoot cause: {outcome.root_cause}\n"
             f"What I did: {outcome.summary}\n\n{_packet(ctx)}")
-    await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": "resolved",
-                                                "subject": f"[RESOLVED] {ctx.incident_id}: {outcome.root_cause[:70]}",
-                                                "body": body}, "morning handover", "nightshift")
+    if not await _page(ctx, "resolved", f"[RESOLVED] {ctx.incident_id}: {outcome.root_cause[:70]}", body,
+                       "morning handover"):
+        outcome.summary += " (the handover email could not be delivered — see the trace)"

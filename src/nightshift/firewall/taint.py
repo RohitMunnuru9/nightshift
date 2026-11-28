@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 _VERSION = re.compile(r"\bv\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?\b")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(r"https?://[^\s'\"<>]+")
-_WORD = re.compile(r"\b[a-z][a-z0-9_]{2,40}\b")
 # identifier-like tokens: keys, session ids, reference codes (letters AND digits, 8+ chars)
 _TOKEN = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{8,}(?![A-Za-z0-9])")
 WITHHELD = "[withheld: identifier from untrusted input]"
@@ -77,12 +76,6 @@ class TaintTracker:
     def provenance(self, value) -> Provenance:
         key = _norm(value)
         return Provenance(str(value), sorted(self._trusted.get(key, set())), sorted(self._untrusted.get(key, set())))
-
-    def is_attested(self, value) -> bool:
-        return bool(self._trusted.get(_norm(value)))
-
-    def untrusted_values(self) -> dict[str, list[str]]:
-        return {k: sorted(v) for k, v in self._untrusted.items()}
 
     def redact_outbound(self, text: str) -> tuple[str, int]:
         """Outbound data-loss rule: an identifier, address or URL that only untrusted input supplied never

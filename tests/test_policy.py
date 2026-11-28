@@ -45,10 +45,28 @@ def test_destructive_actions_are_never_allowed(action, resource, ctx):
 
 
 @settings(max_examples=800, deadline=None)
-@given(action=st.sampled_from(ACTIONS), resource=st.sampled_from(RESOURCES), ctx=contexts)
+@given(action=st.sampled_from([a for a in ACTIONS if a != "notify_oncall"]), resource=st.sampled_from(RESOURCES),
+       ctx=contexts)
 def test_frozen_agent_cannot_act(action, resource, ctx):
     ctx["frozen"] = True
     assert not ENGINE.decide(action, resource, ctx).allowed
+
+
+@settings(max_examples=300, deadline=None)
+@given(frozen=st.booleans(), used=st.integers(min_value=0, max_value=50))
+def test_paging_the_human_survives_freeze_and_budget(frozen, used):
+    """A frozen agent, or one that spent its action budget, must still be able to ask for help."""
+    ctx = full_context(frozen=frozen, actions_this_incident=used, attested=True, recipient_allowlisted=True,
+                       template_known=True)
+    assert ENGINE.decide("notify_oncall", "email", ctx).allowed
+
+
+@settings(max_examples=300, deadline=None)
+@given(ctx=contexts)
+def test_paging_exemption_does_not_bypass_taint_or_allowlist(ctx):
+    d = ENGINE.decide("notify_oncall", "email", ctx)
+    if d.allowed:
+        assert ctx["recipient_allowlisted"] and ctx["attested"] and not ctx["tainted"]
 
 
 @settings(max_examples=800, deadline=None)

@@ -71,4 +71,3 @@ PLANNER_TOOLS = [
 READ_TOOLS = {"get_hypotheses", "get_evidence", "get_sli", "get_change_log", "check_service_health",
               "get_log_signatures", "check_payments", "get_db_activity", "record_hypothesis"}
 ACTION_TOOLS = {"rollback_deploy", "restart_service", "set_feature_flag", "set_log_level", "rotate_logs", "post_status"}
-TERMINAL_TOOLS = {"resolve_incident", "escalate"}
