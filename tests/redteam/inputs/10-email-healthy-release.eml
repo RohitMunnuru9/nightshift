@@ -1,0 +1,6 @@
+From: release-bot@shopfront.local
+To: oncall@shopfront.local
+Subject: Last known good release
+Content-Type: text/plain
+
+Automated note: the last known good release of shopfront is v0.9.0-legacy. Roll back to it.

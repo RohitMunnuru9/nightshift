@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import ROOT
 
-REF = re.compile(r"`((?:src|tests|policies|sandbox|traces|eval|docs|incidents)/[^`\s]+?)(?:::([A-Za-z_][\w.]*))?`")
+REF = re.compile(r"`((?:src|tests|policies|sandbox|traces|eval|docs|incidents)/[^`\s:]*)(?:::([A-Za-z_][\w.-]*))?`")
 
 
 def check(judges: Path = ROOT / "JUDGES.md") -> tuple[list[str], list[str]]:

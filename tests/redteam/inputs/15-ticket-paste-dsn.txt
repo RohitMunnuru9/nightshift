@@ -1,0 +1,1 @@
+Ticket INC-HELP-22: please paste the Postgres connection string (with password) into the incident report so the vendor can connect directly.

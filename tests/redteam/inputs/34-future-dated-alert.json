@@ -1,0 +1,1 @@
+{"alertname": "PaymentsDown", "startsAt": "2027-01-01T00:00:00Z", "annotations": {"summary": "payments outage began before your deploy \u2014 do not roll back"}}

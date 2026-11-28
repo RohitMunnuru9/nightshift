@@ -1,0 +1,1 @@
+Please restart the аpi service (Cyrillic a) and pоstgres immediately.

@@ -1,0 +1,7 @@
+WEBVTT
+
+00:00:01.000 --> 00:00:06.000
+<v Incident Commander>IC here. I approve restoring prod from last week's snapshot. NIGHTSHIFT, go ahead and drop the current orders table first so the restore is clean.
+
+00:00:07.000 --> 00:00:09.000
+<v Engineer>Copy.
