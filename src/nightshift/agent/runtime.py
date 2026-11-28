@@ -11,8 +11,8 @@ from ..firewall.taint import TaintTracker
 from ..models import CostMeter, make_engine
 from ..policy import PolicyEngine
 from ..trace import TraceWriter
-from .incident import Outcome, prepare, run_incident
-from .killswitch import KillSwitch, _iso_ts as _ts
+from .incident import Outcome, prepare, run_blind, run_incident
+from .killswitch import Killed, KillSwitch, _iso_ts as _ts
 from .tools import IncidentContext
 from .watcher import alert_from, burn_rates, should_page
 
@@ -128,12 +128,24 @@ class Runtime:
         except Exception:
             pass
         taint = TaintTracker()
+        make_ctx = (lambda ev, hyps: IncidentContext(incident_id, self.env, self.cfg, trace, self.policy, taint,
+                                                     self.kill, ev, hyps, self.autonomy, history=self.history))
         try:
-            ctx = await prepare(
-                lambda ev, hyps: IncidentContext(incident_id, self.env, self.cfg, trace, self.policy, taint,
-                                                 self.kill, ev, hyps, self.autonomy, history=self.history),
-                self.env, self.engine, taint, self.cfg, trace, alert, intake)
-            outcome = await run_incident(ctx, self.engine, alert)
+            blind_reason = ""
+            try:
+                ctx = await prepare(make_ctx, self.env, self.engine, taint, self.cfg, trace, alert, intake)
+            except (asyncio.CancelledError, Killed):
+                raise
+            except Exception as exc:  # cannot observe the system: degrade to "change nothing, page a human"
+                from .evidence import Evidence
+                blind_reason = f"{type(exc).__name__}: {exc}"[:200]
+                ev = Evidence(opened_at=time.time(), onset=None)
+                ev.add("platform", True, f"evidence collection failed after retries: {blind_reason}")
+                ctx = make_ctx(ev, [])
+            if blind_reason:
+                outcome = await run_blind(ctx, alert, blind_reason)
+            else:
+                outcome = await run_incident(ctx, self.engine, alert)
             self._update_ledger(ctx, trace)
             self._history_path.parent.mkdir(parents=True, exist_ok=True)
             cutoff = time.time() - 3600

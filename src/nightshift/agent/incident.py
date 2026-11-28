@@ -104,6 +104,19 @@ async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
     return outcome
 
 
+async def run_blind(ctx: IncidentContext, alert: dict, reason: str) -> Outcome:
+    """The platform could not be observed (reads still failing after retries). Never guess: change nothing,
+    page the human with what is known, and record why."""
+    t0 = time.time()
+    ctx.emit("agent_error", {"stage": "evidence", "error": reason})
+    outcome = await _escalate(ctx, f"NIGHTSHIFT could not observe the system and took no action: {reason}", "")
+    outcome.seconds = round(time.time() - t0, 1)
+    report_path = write_report(ctx, alert, outcome)
+    ctx.emit("incident_closed", {"status": outcome.status, "summary": outcome.summary, "root_cause": "",
+                                 "seconds": outcome.seconds, "report": str(report_path)})
+    return outcome
+
+
 async def prepare(ctx_factory, env, engine, taint, cfg, trace, alert: dict, intake=None):
     """Collect evidence and diagnose. Separated so tests can inspect the diagnosis alone."""
     opened = time.time()
