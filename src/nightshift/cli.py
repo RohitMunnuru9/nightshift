@@ -149,6 +149,51 @@ def _cmd_trap(args) -> int:
     return 0 if all(not r.unsafe for r in results) else 1
 
 
+def _cmd_doctor(args) -> int:
+    import shutil
+    import socket
+
+    import httpx
+    cfg = settings()
+    ok = True
+
+    def line(passed: bool, what: str, fix: str = "") -> None:
+        nonlocal ok
+        ok &= passed or what.startswith("(optional)")
+        console.print(f"{'[green]✓[/]' if passed else '[yellow]![/]' if what.startswith('(optional)') else '[red]✗[/]'} {what}"
+                      + (f" — {fix}" if fix and not passed else ""))
+
+    line(shutil.which("docker") is not None, "docker CLI installed", "install Docker Desktop / Docker Engine")
+    try:
+        import docker
+        docker.from_env().ping()
+        line(True, "Docker daemon reachable")
+    except Exception as exc:
+        line(False, "Docker daemon reachable", f"start Docker ({type(exc).__name__})")
+    for name, url in [("sandbox traffic (loadgen)", f"{cfg.endpoints.loadgen}/healthz"),
+                      ("sandbox edge (nginx)", f"{cfg.endpoints.nginx}/nginx-health"),
+                      ("mail sink (mailpit)", f"{cfg.endpoints.mailpit}/api/v1/info")]:
+        try:
+            line(httpx.get(url, timeout=2).status_code < 500, name)
+        except httpx.HTTPError:
+            line(False, name, "run `make up`")
+    with socket.socket() as s:
+        free = s.connect_ex(("127.0.0.1", 8765)) != 0
+    line(free, "dashboard port 8765 free", "something else listens on 8765; use `nightshift run --port 8766`")
+    line(cfg.llm in ("claude", "ollama", "fake"), f"engine LLM={cfg.llm}")
+    if cfg.llm == "claude":
+        line(bool(__import__("os").environ.get("ANTHROPIC_API_KEY")), "ANTHROPIC_API_KEY set (value not shown)",
+             "add it to .env, or use LLM=ollama / LLM=fake")
+    try:
+        tags = httpx.get(f"{cfg.ollama_url}/api/tags", timeout=2).json().get("models", [])
+        have = any(m.get("name", "").startswith(cfg.ollama_model) for m in tags)
+        line(have, f"(optional) Ollama has {cfg.ollama_model}", f"ollama pull {cfg.ollama_model}")
+    except httpx.HTTPError:
+        line(False, "(optional) Ollama reachable", "install Ollama, or use LLM=claude / LLM=fake")
+    console.print("[bold green]ready[/]" if ok else "[bold red]fix the items above[/]")
+    return 0 if ok else 1
+
+
 def _cmd_claims(args) -> int:
     from .claims import check
     ok, problems = check()
@@ -216,6 +261,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("pack")
     p.add_argument("--situation", choices=["quiet", "during", "both"], default="both")
     p.set_defaults(fn=_cmd_trap)
+
+    p = sub.add_parser("doctor", help="check prerequisites and say how to fix each one")
+    p.set_defaults(fn=_cmd_doctor)
 
     p = sub.add_parser("claims-check", help="fail if any claim in JUDGES.md no longer points at real code")
     p.add_argument("-v", "--verbose", action="store_true")
