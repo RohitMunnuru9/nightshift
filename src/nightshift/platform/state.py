@@ -114,5 +114,6 @@ class StateDir:
         self.set_active_colour("blue")
         (self.path / "changes.jsonl").write_text("", encoding="utf-8")
         (self.path / "status_posts.jsonl").write_text("", encoding="utf-8")
+        (self.path / "nightshift_action_history.json").unlink(missing_ok=True)
         self.record_change("deploy", "api", "v1.4.1 serving on blue (baseline)", "ci-pipeline",
                            version="v1.4.1", colour="blue")

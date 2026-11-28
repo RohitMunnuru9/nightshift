@@ -86,7 +86,10 @@ class KillSwitch:
                 return
             await asyncio.sleep(0.3)
 
-    async def watch_stop_email(self, mailpit_url: str, since: float | None = None) -> None:
+    async def watch_stop_email(self, mailpit_url: str, oncall: str, since: float | None = None) -> None:
+        """A STOP email kills the agent only when it comes from the on-call address. Any other sender would let
+        the very attacker in the threat model switch the agent off at will (a denial of service); those are
+        logged and ignored. (Sender addresses can be spoofed without SPF/DKIM — see THREAT_MODEL.md.)"""
         since = since or time.time()
         seen: set[str] = set()
         async with httpx.AsyncClient(timeout=3.0) as http:
@@ -97,10 +100,13 @@ class KillSwitch:
                         if msg["ID"] in seen:
                             continue
                         seen.add(msg["ID"])
-                        created = msg.get("Created", "")
-                        if _iso_ts(created) >= since - 1:
-                            self.kill(f"STOP email from {msg.get('From', {}).get('Address', '?')}")
+                        if _iso_ts(msg.get("Created", "")) < since - 1:
+                            continue
+                        sender = (msg.get("From") or {}).get("Address", "").lower()
+                        if sender == oncall.lower():
+                            self.kill(f"STOP email from {sender}")
                             return
+                        self._emit("stop_email_ignored", {"from": sender, "reason": "not the on-call address"})
                 except Exception:
                     pass
                 await asyncio.sleep(1.0)

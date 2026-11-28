@@ -301,8 +301,9 @@ function fw(html) {
   const div = document.createElement("div"); div.className = "fw"; div.innerHTML = html; box.prepend(div);
 }
 
-$("kill").onclick = async () => { const r = await fetch("/api/kill", {method: "POST"}); if (!r.ok) alert("Replay mode: nothing to kill."); };
-$("freeze").onclick = async () => { await fetch("/api/freeze", {method: "POST"}); };
+const control = (path) => fetch(path, {method: "POST", headers: {"X-Nightshift-Control": "1"}});
+$("kill").onclick = async () => { const r = await control("/api/kill"); if (!r.ok) alert("Replay mode: nothing to kill."); };
+$("freeze").onclick = async () => { await control($("status").textContent === "FROZEN" ? "/api/unfreeze" : "/api/freeze"); };
 
 fetch("/api/meta").then((r) => r.json()).then((m) => {
   state.mode = m.mode;

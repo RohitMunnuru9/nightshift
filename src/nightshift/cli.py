@@ -69,13 +69,13 @@ def _cmd_run(args) -> int:
     cfg = settings()
 
     async def run():
-        env = DockerEnvironment(cfg)
-        await env.ensure_sentinel()
+        env = DockerEnvironment(cfg)  # the agent needs no admin credentials: setup is `sandbox reset --apply`
         bus = Bus()
         rt = Runtime(cfg, env, bus, scenario=args.label or "")
         rt.kill.install_signal_handlers()
         tasks = [asyncio.create_task(rt.kill.watch_sentinel()),
-                 asyncio.create_task(rt.kill.watch_stop_email(cfg.endpoints.mailpit))]
+                 asyncio.create_task(rt.kill.watch_stop_email(cfg.endpoints.mailpit, cfg.oncall_email)),
+                 asyncio.create_task(rt.watch_inbox(cfg.endpoints.mailpit))]
         if not args.no_dashboard:
             from .dashboard.server import serve
             tasks.append(asyncio.create_task(serve(bus, rt, port=args.port)))

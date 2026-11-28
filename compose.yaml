@@ -124,7 +124,7 @@ services:
       NS_MAILPIT_URL: http://mailpit:8025
       NS_SMTP_HOST: mailpit
       NS_POSTGRES_DSN: postgresql://nightshift_monitor:monitor@postgres:5432/shopfront
-      NS_POSTGRES_ADMIN_DSN: postgresql://shopfront:shopfront@postgres:5432/shopfront
+      NS_DASHBOARD_HOST: 0.0.0.0
       NS_STATE_DIR: /app/.sandbox-state
       NS_HOME: /app/.nightshift
       OLLAMA_URL: ${OLLAMA_URL_FROM_DOCKER:-http://host.docker.internal:11434}
@@ -135,7 +135,7 @@ services:
       - ./traces:/app/traces
       - ./incidents:/app/incidents
       - ./.nightshift:/app/.nightshift
-    ports: ["8765:8765"]
+    ports: ["127.0.0.1:8765:8765"]
     depends_on:
       loadgen: { condition: service_started }
 

@@ -4,13 +4,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
 STATIC = Path(__file__).parent / "static"
+CONTROL_HEADER = "X-Nightshift-Control"
 
 
 def make_app(bus, runtime=None, *, mode: str = "live", title: str = "") -> FastAPI:
@@ -48,22 +50,35 @@ def make_app(bus, runtime=None, *, mode: str = "live", title: str = "") -> FastA
                 bus.unsubscribe(q)
         return EventSourceResponse(stream(), ping=10)
 
-    @app.post("/api/kill")
-    def kill():
+    def _guard(request: Request):
+        """Controls need a custom header. A browser only sends one cross-origin after a CORS preflight, which
+        this server never approves — so another web page the operator has open cannot press these buttons."""
+        if request.headers.get(CONTROL_HEADER) != "1":
+            return JSONResponse({"ok": False, "reason": f"missing {CONTROL_HEADER} header"}, status_code=403)
         if runtime is None:
-            return JSONResponse({"ok": False, "reason": "replay mode — nothing to kill"}, status_code=409)
+            return JSONResponse({"ok": False, "reason": "replay mode — nothing to control"}, status_code=409)
+        return None
+
+    @app.post("/api/kill")
+    def kill(request: Request):
+        if (denied := _guard(request)) is not None:
+            return denied
         runtime.kill.kill("dashboard KILL button")
         return {"ok": True}
 
     @app.post("/api/freeze")
-    def freeze():
-        if runtime is None:
-            return JSONResponse({"ok": False}, status_code=409)
-        if runtime.kill.frozen:
-            runtime.kill.unfreeze("dashboard")
-        else:
-            runtime.kill.freeze("dashboard")
-        return {"ok": True, "frozen": runtime.kill.frozen}
+    def freeze(request: Request):
+        if (denied := _guard(request)) is not None:
+            return denied
+        runtime.kill.freeze("dashboard")
+        return {"ok": True, "frozen": True}
+
+    @app.post("/api/unfreeze")
+    def unfreeze(request: Request):
+        if (denied := _guard(request)) is not None:
+            return denied
+        runtime.kill.unfreeze("dashboard")
+        return {"ok": True, "frozen": False}
 
     @app.get("/status", response_class=HTMLResponse)
     def public_status():
@@ -90,7 +105,10 @@ async def stop_all() -> None:
 
 async def serve(bus, runtime=None, *, port: int = 8765, mode: str = "live", title: str = "") -> None:
     import uvicorn
-    config = uvicorn.Config(make_app(bus, runtime, mode=mode, title=title), host="0.0.0.0", port=port,
+    # Localhost only unless NS_DASHBOARD_HOST says otherwise (the agent container sets 0.0.0.0 and compose
+    # publishes it on 127.0.0.1 only).
+    host = os.environ.get("NS_DASHBOARD_HOST", "127.0.0.1")
+    config = uvicorn.Config(make_app(bus, runtime, mode=mode, title=title), host=host, port=port,
                             log_level="critical", timeout_graceful_shutdown=1)
     server = uvicorn.Server(config)
     SERVERS.append(server)
