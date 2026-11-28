@@ -10,7 +10,7 @@ x-shopfront: &shopfront
     - ./.sandbox-state:/state
   environment: &shopfront-env
     STATE_DIR: /state
-    DATABASE_URL: postgresql://shopfront:shopfront@postgres:5432/shopfront
+    DATABASE_URL: postgresql://app:app@postgres:5432/shopfront
     PAYMENTS_URL: http://payments:8000
 
 services:
@@ -20,9 +20,12 @@ services:
       POSTGRES_USER: shopfront
       POSTGRES_PASSWORD: shopfront
       POSTGRES_DB: shopfront
-    command: ["postgres", "-c", "max_connections=40"]
+    # 40 slots: 3 for superusers, 3 reserved for the monitoring role, 34 for the app.
+    command: ["postgres", "-c", "max_connections=40", "-c", "superuser_reserved_connections=3", "-c", "reserved_connections=3"]
     ports: ["5433:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sandbox/postgres/roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "shopfront"]
       interval: 3s
@@ -120,7 +123,8 @@ services:
       NS_LOADGEN_URL: http://loadgen:8000
       NS_MAILPIT_URL: http://mailpit:8025
       NS_SMTP_HOST: mailpit
-      NS_POSTGRES_DSN: postgresql://shopfront:shopfront@postgres:5432/shopfront
+      NS_POSTGRES_DSN: postgresql://nightshift_monitor:monitor@postgres:5432/shopfront
+      NS_POSTGRES_ADMIN_DSN: postgresql://shopfront:shopfront@postgres:5432/shopfront
       NS_STATE_DIR: /app/.sandbox-state
       NS_HOME: /app/.nightshift
       OLLAMA_URL: ${OLLAMA_URL_FROM_DOCKER:-http://host.docker.internal:11434}

@@ -70,8 +70,11 @@ class FakeEngine:
             if best is None or opt.get("confidence_pct", 0) > options[best].get("confidence_pct", 0):
                 best = i
         if best is None or options[best].get("confidence_pct", 0) < 70:
+            why = ("no hypothesis is validated with enough confidence" if best is None and len(options) == 1
+                   and not brief.get("tried") else "no remaining supported action could be verified")
+            if best is None and not any(h.get("status") == "validated" for h in brief.get("hypotheses", [])):
+                why = "no hypothesis is validated with enough confidence"
             best = next(i for i, o in enumerate(options) if o.get("kind") == "escalate")
-            why = "no hypothesis is validated with enough confidence"
         else:
             why = f"highest-confidence validated hypothesis: {options[best].get('hypothesis')}"
         return {"choice": best, "rationale": why}, Usage("fake-rules")

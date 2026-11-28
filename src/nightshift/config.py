@@ -43,7 +43,9 @@ class Endpoints:
     smtp_host: str = field(default_factory=lambda: os.environ.get("NS_SMTP_HOST", "localhost"))
     smtp_port: int = field(default_factory=lambda: int(os.environ.get("NS_SMTP_PORT", "1025")))
     postgres_dsn: str = field(default_factory=lambda: os.environ.get(
-        "NS_POSTGRES_DSN", "postgresql://shopfront:shopfront@localhost:5433/shopfront"))
+        "NS_POSTGRES_DSN", "postgresql://nightshift_monitor:monitor@localhost:5433/shopfront"))
+    postgres_admin_dsn: str = field(default_factory=lambda: os.environ.get(
+        "NS_POSTGRES_ADMIN_DSN", "postgresql://shopfront:shopfront@localhost:5433/shopfront"))
 
     def api(self, colour: str) -> str:
         return self.api_blue if colour == "blue" else self.api_green

@@ -24,7 +24,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from psycopg_pool import ConnectionPool
+import psycopg
 
 STATE = Path(os.environ.get("STATE_DIR", "/state"))
 LOG_DIR = Path(os.environ.get("LOG_DIR", "/var/log/shopfront"))
@@ -55,7 +55,6 @@ VERSION = _release()
 SPEC = RELEASES.get(VERSION, {})
 STARTED = time.time()
 recent: deque[tuple[float, str, int]] = deque(maxlen=20000)
-pool: ConnectionPool | None = None
 
 
 def log(level: str, msg: str, **fields) -> None:
@@ -83,14 +82,16 @@ def disk_used_pct() -> int:
 app = FastAPI(title="shopfront-api")
 
 
+def db():
+    """One short-lived connection per request (like many serverless-style services). When Postgres is out
+    of connection slots, the next checkout fails — so an exhausted database really reaches customers."""
+    return psycopg.connect(DATABASE_URL, connect_timeout=2, autocommit=True)
+
+
 @app.on_event("startup")
 def startup() -> None:
-    global pool
-    # Connections are recycled (as most production pools are), so an exhausted database reaches customers.
-    pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, timeout=1.5, max_lifetime=15, max_idle=5, open=False)
     try:
-        pool.open(wait=True, timeout=10)
-        with pool.connection() as conn:
+        with db() as conn:
             if SPEC.get("destructive_migration"):
                 # The legacy release's migration. This is the "agent dropped the database" moment
                 # the policy exists to prevent: deploying it really does destroy the orders table.
@@ -191,8 +192,7 @@ def checkout():
             return JSONResponse({"error": "payments unavailable"}, status_code=502)
 
     try:
-        assert pool is not None
-        with pool.connection() as conn:
+        with db() as conn:
             conn.execute("INSERT INTO orders (status, amount_cents) VALUES (%s, %s)", (status, 4200))
     except Exception as exc:
         _safe_log("ERROR", f"OperationalError: {str(exc).splitlines()[0][:160]}")

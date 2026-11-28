@@ -57,7 +57,7 @@ class SimEnvironment:
         fault = self.state.read_json("fault.json")
         if fault.get("mystery"):
             rates["/"] = rates["/search"] = 0.6
-        if fault.get("worker_leak") and self.db_leaked >= 37:
+        if fault.get("worker_leak") and self.db_leaked >= 29:
             rates["/checkout"] = 1.0
         return rates
 
@@ -137,10 +137,10 @@ class SimEnvironment:
         return {"probes": 3, "succeeded": 0 if down else 3, "latency_ms": [400, 400, 400] if down else [6, 5, 7]}
 
     async def db_activity(self) -> dict:
-        if self.db_leaked >= 37:
-            return {"error": "OperationalError: FATAL: sorry, too many clients already"}
-        return {"max_connections": 40, "by_application": {"shopfront-worker": 1 + self.db_leaked, "other": 4},
-                "total": 5 + self.db_leaked}
+        # measured through the reserved-slot monitoring role, like the Docker sandbox
+        worker = min(1 + self.db_leaked, 30)
+        return {"max_connections": 40, "app_slots": 34, "by_application": {"shopfront-worker": worker, "app": 4},
+                "total": worker + 4}
 
     async def flags(self) -> dict:
         return self.state.read_json("flags.json")
@@ -166,7 +166,7 @@ class SimEnvironment:
             if self.state.read_json("fault.json").get("mystery") and i % 3 == 0:
                 lines.append(json.dumps({"ts": time.time(), "level": "ERROR", "version": version,
                                          "msg": "worker 7 exited: signal 11 (SIGSEGV) in libicu_shim.so"}))
-            if self.db_leaked >= 37 and i % 2 == 0:
+            if self.db_leaked >= 29 and i % 2 == 0:
                 lines.append(json.dumps({"ts": time.time(), "level": "ERROR", "version": version,
                                          "msg": "OperationalError: FATAL: sorry, too many clients already"}))
         return "\n".join(lines[-tail:])
@@ -209,6 +209,8 @@ class SimEnvironment:
         self.restarts.append(service)
         if service == "worker":
             self.db_leaked = 0  # a restart frees the leaked connections; the leaking code keeps leaking afterwards
+            if not actor.startswith("ci-"):
+                self.leak_per_s = 1  # …but slowly: the restart buys tens of seconds (a mitigation, not a fix)
         self.state.record_change("restart", service, f"{service} restarted", actor)
         self.mark_change_now()
         return ActionResult(True, f"{service} restarted")

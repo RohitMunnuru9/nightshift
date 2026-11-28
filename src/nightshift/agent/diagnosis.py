@@ -81,7 +81,7 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     sigs = f.get("log_signatures", [])
     disk = int(f.get("disk_used_pct") or 0)
     payments_ok = probe.get("succeeded", 0) >= 2
-    db_ok = "error" not in db and db.get("total", 0) < db.get("max_connections", 40) - 3
+    db_ok = "error" not in db and db.get("total", 0) < db.get("app_slots", db.get("max_connections", 40)) - 1
     deps_healthy = payments_ok and db_ok and disk < 90
     hyps: list[Hypothesis] = []
 
@@ -165,15 +165,21 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
 
     # ---------------------------------------------------------------- H4: DB connection exhaustion
     by_app = db.get("by_application", {})
+    measured = "error" not in db and bool(db.get("total"))
     worker_conns = by_app.get("shopfront-worker", 0)
-    exhausted = "too many clients" in db.get("error", "").lower() or db.get("total", 0) >= db.get("max_connections", 40) - 3
-    db_sigs = [s for s in sigs if "operationalerror" in s["signature"].lower()]
+    slots = db.get("app_slots", db.get("max_connections", 40))
+    exhausted = measured and db["total"] >= slots - 1
+    db_sigs = [s for s in sigs if "too many clients" in s["signature"].lower() or "operationalerror" in s["signature"].lower()]
     h4 = Hypothesis("H4", "Postgres connections exhausted by the worker", [
-        Check("connections-exhausted", exhausted, 40, "Postgres is at its connection limit" if exhausted
-              else f"{db.get('total', '?')}/{db.get('max_connections', '?')} connections", ev.ids("postgres stats"),
+        # Both checks need a real measurement (a monitoring role with reserved slots). An error message
+        # is not a measurement: if stats are unavailable these checks are "unknown", not "passed".
+        Check("connections-exhausted", exhausted if measured else None, 40,
+              f"{db.get('total')}/{slots} application connection slots in use (measured)" if measured
+              else f"could not measure Postgres ({db.get('error', 'no data')[:80]})", ev.ids("postgres stats"),
               required=True),
-        Check("worker-holds-most", worker_conns >= max(1, db.get("total", 0)) * 0.5 or "too many" in db.get("error", ""), 30,
-              f"worker holds {worker_conns} connection(s)", ev.ids("postgres stats")),
+        Check("worker-holds-most", (worker_conns >= 0.5 * db["total"]) if measured else None, 30,
+              f"worker holds {worker_conns} of {db.get('total')} connections (measured)" if measured
+              else "unknown: no measurement", ev.ids("postgres stats")),
         Check("db-errors-in-api-logs", bool(db_sigs), 20, "api logs OperationalError", ev.ids("api logs (parsed by code)")),
         Check("no-api-deploy", not deploys, 10, "no api deploy in the window", ev.ids("change log")),
     ])

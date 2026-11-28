@@ -32,10 +32,10 @@ def _cmd_sandbox(args) -> int:
         async def apply():
             env = DockerEnvironment(cfg)
             try:
+                await env.ensure_sentinel()  # roles + sentinel order (idempotent)
                 for svc in ("api_blue", "api_green", "worker"):
                     await env._restart(svc)
                 ok, out = await env._nginx_reload()
-                await env.ensure_sentinel()
                 console.print(f"restarted api colours + worker; nginx reload {'ok' if ok else out}")
             finally:
                 await env.aclose()

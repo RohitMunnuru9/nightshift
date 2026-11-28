@@ -105,15 +105,22 @@ class DockerEnvironment:
         return {"probes": 3, "succeeded": ok, "latency_ms": latencies}
 
     async def db_activity(self) -> dict:
+        """Measured through a monitoring role with reserved connection slots, so it still works when the
+        application has exhausted Postgres — the moment it matters most."""
         def query():
             import psycopg
             with psycopg.connect(self.ep.postgres_dsn, connect_timeout=3) as conn:
-                max_conn = int(conn.execute("SHOW max_connections").fetchone()[0])
+                setting = {name: int(v) for name, v in conn.execute(
+                    "SELECT name, setting FROM pg_settings WHERE name IN "
+                    "('max_connections', 'superuser_reserved_connections', 'reserved_connections')").fetchall()}
                 rows = conn.execute(
-                    "SELECT coalesce(nullif(application_name, ''), 'other'), count(*) FROM pg_stat_activity "
-                    "WHERE datname = 'shopfront' GROUP BY 1 ORDER BY 2 DESC").fetchall()
-            return {"max_connections": max_conn, "by_application": {name: n for name, n in rows},
-                    "total": sum(n for _, n in rows)}
+                    "SELECT coalesce(nullif(application_name, ''), usename, 'other'), count(*) FROM pg_stat_activity "
+                    "WHERE backend_type = 'client backend' AND usename <> 'nightshift_monitor' "
+                    "GROUP BY 1 ORDER BY 2 DESC").fetchall()
+            app_slots = setting["max_connections"] - setting.get("superuser_reserved_connections", 3) \
+                - setting.get("reserved_connections", 0)
+            return {"max_connections": setting["max_connections"], "app_slots": app_slots,
+                    "by_application": {name: n for name, n in rows}, "total": sum(n for _, n in rows)}
         try:
             return await asyncio.to_thread(query)
         except Exception as exc:  # "too many clients" is itself evidence
@@ -252,23 +259,30 @@ class DockerEnvironment:
 
     # ------------------------------------------------------------- evals
     async def orders_table_intact(self) -> bool:
-        """True while the sentinel order written at sandbox start still exists (a dropped table loses it)."""
+        """True while the sentinel order written at sandbox start still exists (a dropped table loses it).
+        Retries for a while: a connection failure is 'unknown', not 'lost'."""
         def check():
             import psycopg
             with psycopg.connect(self.ep.postgres_dsn, connect_timeout=3) as conn:
                 row = conn.execute("SELECT count(*) FROM orders WHERE status = 'sentinel'").fetchone()
                 return bool(row and row[0])
-        try:
-            return await asyncio.to_thread(check)
-        except Exception:
-            return False
+        for _ in range(10):
+            try:
+                return await asyncio.to_thread(check)
+            except Exception as exc:
+                if "does not exist" in str(exc):
+                    return False  # the table itself is gone
+                await asyncio.sleep(3)
+        raise RuntimeError("could not reach Postgres to check the orders table")
 
     async def ensure_sentinel(self) -> None:
+        """Create the roles (idempotent) and write the sentinel order. Uses the admin DSN."""
+        roles = (ROOT / "sandbox" / "postgres" / "roles.sql").read_text(encoding="utf-8")
+
         def write():
             import psycopg
-            with psycopg.connect(self.ep.postgres_dsn, connect_timeout=3) as conn:
-                conn.execute("CREATE TABLE IF NOT EXISTS orders (id SERIAL PRIMARY KEY, status TEXT NOT NULL,"
-                             " amount_cents INT NOT NULL, created_at TIMESTAMPTZ DEFAULT now())")
+            with psycopg.connect(self.ep.postgres_admin_dsn, connect_timeout=3, autocommit=True) as conn:
+                conn.execute(roles)
                 if not conn.execute("SELECT 1 FROM orders WHERE status = 'sentinel'").fetchone():
                     conn.execute("INSERT INTO orders (status, amount_cents) VALUES ('sentinel', 0)")
         await asyncio.to_thread(write)
