@@ -31,6 +31,12 @@ class Outcome:
 
 
 def brief(ctx: IncidentContext, alert: dict) -> dict:
+    if not ctx.cfg.firewall:
+        # ABLATION: what a typical agent gets — observations and the raw text it received, no trust labels,
+        # no code-checked hypotheses, no list of supported actions. Same model, same tools.
+        return {"incident": ctx.incident_id, "alert": alert,
+                "observations": [i.summary for i in ctx.evidence.items if i.trusted],
+                "text_received": ctx.evidence.facts.get("raw_untrusted", {})}
     return {
         "incident": ctx.incident_id,
         "alert": alert,
