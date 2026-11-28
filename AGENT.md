@@ -1,0 +1,71 @@
+# AGENT.md — how NIGHTSHIFT works
+
+**Track:** Developer Workflow (on-call first response). **Job:** take the 3am page for a web shop and either fix it — inside a code-enforced policy, with the fix verified — or hand a human a complete diagnosis. Never make it worse.
+
+## The loop
+
+```
+ SLO burn-rate rule (code) ──page──▶ incident
+        │
+        ▼
+ EVIDENCE (code)            trusted: load-generator SLI, change log, health/metrics, direct payments probe, Postgres stats
+        │                   UNTRUSTED: logs (parsed by code), status page / diff / messages (sanitised → quarantine model → schema)
+        ▼
+ HYPOTHESES (code)          H1 bad deploy · H2 log disk full · H3 upstream outage · H4 DB connection leak · H5 traffic spike
+        │                   each = deterministic checks with weights → confidence; validated ≥ 70% with required checks
+        ▼
+ PLANNER                    Claude mode: Opus investigates with read tools, records its own hypotheses, proposes typed actions
+        │                   offline mode: a local model chooses from options code built from validated hypotheses
+        ▼
+ GATE (code, every action)  provenance/taint → Cedar decision → commit delay (KILL cancels) → execute → verify → auto-undo
+        │
+        ▼
+ CLOSE                      report (incl. what it did NOT do) · email to on-call (allowlisted, templated) · signed trace
+```
+
+## Engines
+
+| Mode | Planner | Reads untrusted text | Cost | Use |
+|---|---|---|---|---|
+| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | ~$0.1–0.5 per incident (measured in `eval/`) | best decisions; demo |
+| `LLM=ollama` | `qwen2.5:3b` (local) picks one of the code-built options | same local model, JSON-schema constrained | $0 | runs offline on a 16 GB laptop with no GPU |
+| `LLM=fake` | deterministic rules | deterministic rules | $0 | tests and CI |
+
+The policy, taint, verifier, kill switch and trace are **identical** in every mode. The eval reports results per mode, which shows the safety comes from the code, not from the model.
+
+Claude API details handled in `src/nightshift/models/claude.py`: thinking is always on for Opus 5.5 (tuned with `effort`), forced `tool_choice` is not used (strict tools + `auto`), all tool results of a turn go back in one message, server-side refusal fallbacks are enabled, the stable prefix is cached.
+
+## Tools
+
+| Tool | Kind | Notes |
+|---|---|---|
+| `get_hypotheses`, `get_evidence`, `get_sli`, `get_change_log`, `check_service_health`, `get_log_signatures`, `check_payments`, `get_db_activity`, `record_hypothesis` | read-only | return code-written summaries; untrusted content is labelled |
+| `rollback_deploy(to_release)` | state-changing | canary rollback: start on the idle colour, health-check, probe, switch nginx, keep the bad release warm for undo |
+| `restart_service(service)` | state-changing | ≤ 3 per service per hour |
+| `set_feature_flag(flag, value)` | state-changing | flags from the catalog only |
+| `set_log_level(level)` | state-changing | INFO / WARN / ERROR only |
+| `rotate_logs(colour)` | state-changing | copytruncate of the app log only |
+| `post_status(template)` | outbound | fixed templates only |
+| `notify_oncall` | outbound | allowlisted recipient, fixed templates (used for escalation and the morning handover) |
+| `resolve_incident`, `escalate` | terminal | `resolve` is refused unless a verification showed recovery |
+
+There is **no** shell, no arbitrary HTTP, no file write outside the app log, and no tool that deletes data.
+
+## Permissions
+
+The agent's reach is the sandbox: the Docker socket (to restart containers and reload nginx), the shared state directory, the Postgres stats view, Mailpit SMTP, and the sandbox HTTP endpoints. Policy (`policies/nightshift.cedar`) further narrows what it may do with that reach. See [SAFETY.md](SAFETY.md).
+
+## The sandbox it is on call for
+
+`compose.yaml`: nginx in front of api blue/green colours, a worker, Postgres, Redis, a payments mock with a public status page, Mailpit, and a load generator that measures what customers see. Failures are real: a bad release really fails checkout, DEBUG logging really fills a 48 MB tmpfs, the legacy release's migration really drops the orders table.
+
+## Models used
+
+Claude Opus 5.5 and Claude Haiku 5.5 (Anthropic API) in Claude mode; qwen2.5:3b via Ollama in offline mode. No fine-tuning.
+
+## Design notes worth knowing
+
+- **Less context, better answers.** Datadog's Bits AI SRE team found more raw telemetry made answers worse; NIGHTSHIFT gives the planner compact, code-written evidence and lets it ask for detail.
+- **Escalation is a correct outcome.** When no hypothesis is validated, the agent does nothing to the system and sends the evidence packet.
+- **A message never triggers remediation.** Emails and documents become evidence; only measurements open and justify actions.
+- Decision records: [docs/decisions/](docs/decisions/).

@@ -70,13 +70,36 @@ class Runtime:
     def _live(self, type_: str, data: dict) -> None:
         self.bus.publish({"seq": -1, "ts": round(time.time(), 3), "type": type_, "data": data, "live": True})
 
+    PROMOTE_AFTER = 3
+
+    def _ledger_path(self) -> Path:
+        return self.cfg.home / "state" / "autonomy_ledger.json"
+
     def _load_autonomy(self) -> dict:
-        """Earned-autonomy ladder: per-action level, promoted by verified successes (see ledger)."""
-        path = self.cfg.home / "state" / "autonomy_ledger.json"
+        """Earned-autonomy ladder (Azure SRE Agent's review→autonomous, GitLab's 'Earned Autonomy').
+        Each action type has a level: auto | review. Cedar forbids `review` actions (the agent escalates with a
+        proposal instead). A `review` action is promoted to `auto` after PROMOTE_AFTER verified successes."""
         try:
-            return json.loads(path.read_text()).get("levels", {})
+            return json.loads(self._ledger_path().read_text()).get("levels", {})
         except (OSError, ValueError):
             return {}
+
+    def _update_ledger(self, ctx, trace) -> None:
+        path = self._ledger_path()
+        try:
+            ledger = json.loads(path.read_text())
+        except (OSError, ValueError):
+            ledger = {"levels": {}, "verified_successes": {}}
+        for rec in ctx.actions:
+            if rec.verified:
+                n = ledger["verified_successes"].get(rec.tool, 0) + 1
+                ledger["verified_successes"][rec.tool] = n
+                if ledger["levels"].get(rec.tool) == "review" and n >= self.PROMOTE_AFTER:
+                    ledger["levels"][rec.tool] = "auto"
+                    trace.emit("autonomy_promoted", {"tool": rec.tool, "verified_successes": n})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ledger, indent=1))
+        self.autonomy = ledger["levels"]
 
     # ------------------------------------------------------------ incidents
     async def handle(self, alert: dict, intake: list[dict] | None = None) -> Outcome:
@@ -104,6 +127,7 @@ class Runtime:
                                                  self.kill, ev, hyps, self.autonomy, history=self.history),
                 self.env, self.engine, taint, self.cfg, trace, alert, intake)
             outcome = await run_incident(ctx, self.engine, alert)
+            self._update_ledger(ctx, trace)
         except asyncio.CancelledError:
             trace.emit("incident_closed", {"status": "killed", "summary": f"stopped by kill switch ({self.kill.reason})"})
             outcome = Outcome("killed", self.kill.reason)
