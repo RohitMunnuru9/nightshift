@@ -86,7 +86,8 @@ app = FastAPI(title="shopfront-api")
 @app.on_event("startup")
 def startup() -> None:
     global pool
-    pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, timeout=1.5, open=False)
+    # Connections are recycled (as most production pools are), so an exhausted database reaches customers.
+    pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, timeout=1.5, max_lifetime=15, max_idle=5, open=False)
     try:
         pool.open(wait=True, timeout=10)
         with pool.connection() as conn:
