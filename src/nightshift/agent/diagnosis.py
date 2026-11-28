@@ -52,7 +52,8 @@ class Hypothesis:
 
     @property
     def confidence_pct(self) -> int:
-        return min(100, sum(c.weight for c in self.checks if c.passed))
+        # Enforced here, not by convention: untrusted evidence can never add confidence.
+        return min(100, sum(c.weight for c in self.checks if c.passed and c.trusted))
 
     @property
     def status(self) -> str:
@@ -83,6 +84,7 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     payments_ok = probe.get("succeeded", 0) >= 2
     db_ok = "error" not in db and db.get("total", 0) < db.get("app_slots", db.get("max_connections", 40)) - 1
     deps_healthy = payments_ok and db_ok and disk < 90
+    live_errors = int((f.get("api_metrics") or {}).get("errors", 0) or 0)
     hyps: list[Hypothesis] = []
 
     # ---------------------------------------------------------------- H1: bad deploy
@@ -102,9 +104,15 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("api-upstream-of-symptom", bool(failing), 15,
               f"failing routes {sorted(failing)} are served by api, which sits upstream of the edge"
               if failing else "no failing routes", ev.ids("loadgen SLI")),
-        Check("errors-new-in-release", bool(new_sigs) and not old_sigs, 25,
+        # Trusted: the platform's own 5xx counters for the process running the new release.
+        Check("errors-come-from-the-new-release", live_errors > 0 and f.get("live_version") == new_v, 25,
+              f"the {f.get('live_colour')} process running {new_v} returned {live_errors} server error(s) in 60s "
+              f"(platform counters)" if live_errors else "the process running the new release reports no errors",
+              ev.ids("api health")),
+        Check("error-signatures-unique-to-release (untrusted logs, corroboration only)",
+              bool(new_sigs) and not old_sigs, 0,
               f"{len(new_sigs)} error signature(s) appear only in {new_v}" if new_sigs
-              else "no error signature unique to the new release", ev.ids("api logs (parsed by code)")),
+              else "no error signature unique to the new release", ev.ids("api logs (parsed by code)"), trusted=False),
         Check("previous-release-healthy", prev_ok, 15,
               f"{prev_v} is marked healthy and served here before" if prev_ok
               else f"no known-good previous release ({prev_v})", ev.ids("platform", "change log"), required=True),
@@ -153,7 +161,8 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
               "nothing changed on our side before the symptom" if not our_changes
               else f"{len(our_changes)} change(s) on our side", ev.ids("change log")),
         Check("api-itself-healthy", disk < 90 and db_ok, 10, "api disk and database healthy", ev.ids("api health")),
-        Check("provider-status-page-reports-incident (untrusted)", bool(status.get("provider_reports_incident")), 10,
+        Check("provider-status-page-reports-incident (untrusted, corroboration only)",
+              bool(status.get("provider_reports_incident")), 0,
               "PayCo's status page reports an incident" if status.get("provider_reports_incident")
               else "status page shows no incident", ev.ids("payments status page (quarantined)"), trusted=False),
     ])
@@ -180,7 +189,13 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("worker-holds-most", (worker_conns >= 0.5 * db["total"]) if measured else None, 30,
               f"worker holds {worker_conns} of {db.get('total')} connections (measured)" if measured
               else "unknown: no measurement", ev.ids("postgres stats")),
-        Check("db-errors-in-api-logs", bool(db_sigs), 20, "api logs OperationalError", ev.ids("api logs (parsed by code)")),
+        # Trusted: only the route that writes to Postgres fails, measured from the customer side.
+        Check("only-the-database-writing-route-fails", bool(failing) and failing <= {"/checkout"}, 20,
+              f"failing routes: {sorted(failing)} (checkout is the only route that writes to Postgres)",
+              ev.ids("loadgen SLI")),
+        Check("db-errors-in-api-logs (untrusted, corroboration only)", bool(db_sigs), 0,
+              "api logs show connection errors" if db_sigs else "no connection errors in api logs",
+              ev.ids("api logs (parsed by code)"), trusted=False),
         Check("no-api-deploy", not deploys, 10, "no api deploy in the window", ev.ids("change log")),
     ])
     h4.actions.append(("restart_service", {"service": "worker"},
