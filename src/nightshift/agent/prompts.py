@@ -57,7 +57,7 @@ PLANNER_TOOLS = [
     _tool("set_feature_flag", "Set a feature flag.", {"flag": {"type": "string"}, "value": {"type": "boolean"},
                                                        "rationale": _RATIONALE}),
     _tool("set_log_level", "Set the api log level.", {"level": {"type": "string"}, "rationale": _RATIONALE}),
-    _tool("rotate_logs", "Rotate (copytruncate) the api log file on one colour.",
+    _tool("rotate_logs", "Rotate the api log file on one colour: frees the disk and keeps the newest 256 KB.",
           {"colour": {"type": "string", "enum": ["blue", "green"]}, "rationale": _RATIONALE}),
     _tool("post_status", "Post a templated update to the shop's public status page.",
           {"template": {"type": "string", "enum": sorted(TEMPLATES)}, "rationale": _RATIONALE}),

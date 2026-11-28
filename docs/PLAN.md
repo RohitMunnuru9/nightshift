@@ -1,5 +1,7 @@
 # Agentware 2026: plan to win 1st place
 
+> **This is the plan written before the build started, kept as it was.** Some commands and names in it changed while building (for example `make claims-check` became `nightshift claims-check`, and the ablation switches are `NS_FIREWALL` / `NS_POLICY`). For what exists, read the [README](../README.md) and [JUDGES.md](../JUDGES.md).
+
 > Working codename: **NIGHTSHIFT**, an on-call agent that takes the 3am page so nobody has to wake up, and is built so it cannot drop your database.
 > Track: **5. Developer Workflow** (failed-build diagnosis and on-call first response).
 > Models: **Claude is the main engine** (`claude-opus-5-5` plans, `claude-haiku-5-5` handles the untrusted text), with up to $80 of the $100 credit, every dollar aimed at the score (see §6.1). The **offline mode** uses Ollama `qwen2.5:3b` (measured at 22 tokens/sec on your laptop), so judges can run it with no key. Everything goes through one adapter.

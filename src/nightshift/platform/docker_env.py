@@ -237,7 +237,7 @@ class DockerEnvironment:
     async def rotate_logs(self, colour: str, actor: str) -> ActionResult:
         r = await self.http.post(f"{self.ep.api(colour)}/internal/logs/rotate")
         data = r.json()
-        self.state.record_change("config", f"api_{colour}", "log file rotated (copytruncate)", actor)
+        self.state.record_change("config", f"api_{colour}", "log file rotated (newest 256 KB kept)", actor)
         return ActionResult(True, f"logs rotated on {colour}", data)
 
     async def send_email(self, to: str, subject: str, body: str) -> ActionResult:

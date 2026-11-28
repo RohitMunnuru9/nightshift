@@ -22,10 +22,10 @@ kill:          ## stop the running agent immediately
 	uv run nightshift kill
 
 replay:        ## replay the committed demo trace in the dashboard (no key, no Docker)
-	uv run nightshift replay $(or $(TRACE),$(lastword $(sort $(wildcard traces/*.jsonl))))
+	uv run nightshift replay $(or $(TRACE),traces/demo-bad-deploy-trap.jsonl)
 
-verify:        ## verify every committed trace
-	for t in traces/*.jsonl; do uv run nightshift verify-trace $$t; done
+verify:        ## verify every published trace (hash chain, pinned signer, signed final checkpoint)
+	uv run nightshift verify-trace traces eval/traces
 
 test:          ## safety properties + every scenario end to end (simulated sandbox, no key)
 	uv run pytest -q

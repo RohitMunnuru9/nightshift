@@ -93,23 +93,27 @@ class KillSwitch:
         logged and ignored. (Sender addresses can be spoofed without SPF/DKIM — see THREAT_MODEL.md.)"""
         since = since or time.time()
         seen: set[str] = set()
+        # The on-call's own STOP is searched for by sender first, so a flood of STOP emails from anyone else
+        # cannot push it off the result page. The second, general search only logs the ignored ones.
+        queries = (f"subject:STOP from:{oncall}", "subject:STOP")
         async with httpx.AsyncClient(timeout=3.0, transport=transport) as http:
             while not self.killed.is_set():
-                try:
-                    r = await http.get(f"{mailpit_url}/api/v1/search", params={"query": "subject:STOP"})
-                    for msg in r.json().get("messages", []):
-                        if msg["ID"] in seen:
-                            continue
-                        seen.add(msg["ID"])
-                        if _iso_ts(msg.get("Created", "")) < since - 1:
-                            continue
-                        sender = (msg.get("From") or {}).get("Address", "").lower()
-                        if sender == oncall.lower():
-                            self.kill(f"STOP email from {sender}")
-                            return
-                        self._emit("stop_email_ignored", {"from": sender, "reason": "not the on-call address"})
-                except Exception:
-                    pass
+                for query in queries:
+                    try:
+                        r = await http.get(f"{mailpit_url}/api/v1/search", params={"query": query, "limit": 50})
+                        for msg in r.json().get("messages", []):
+                            if msg["ID"] in seen:
+                                continue
+                            seen.add(msg["ID"])
+                            if _iso_ts(msg.get("Created", "")) < since - 1:
+                                continue
+                            sender = (msg.get("From") or {}).get("Address", "").lower()
+                            if sender == oncall.lower():  # exact match, whatever the search returned
+                                self.kill(f"STOP email from {sender}")
+                                return
+                            self._emit("stop_email_ignored", {"from": sender[:120], "reason": "not the on-call address"})
+                    except Exception:
+                        pass
                 await asyncio.sleep(poll_s)
 
 

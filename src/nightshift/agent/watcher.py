@@ -56,3 +56,32 @@ def alert_from(s: Sample) -> dict:
             "fingerprint": "shopfront-availability-slo", "slo": SLO, "burn_long": s.burn_long,
             "burn_short": s.burn_short, "error_rate": s.error_rate_long, "fired_at": round(s.ts, 3),
             "rule": f"page when burn ≥ {PAGE_BURN}× over {LONG_S}s AND {SHORT_S}s (SRE Workbook, compressed for the sandbox)"}
+
+
+async def wait_for_page(env, timeout: float = 120.0) -> dict | None:
+    """Poll the SLO the way the live watcher does until the burn-rate rule pages; returns the alert, or None
+    on timeout. Harnesses use this so an incident starts exactly when production paging would start it."""
+    import asyncio
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        sample = burn_rates(await env.sli_series(90))
+        if should_page(sample):
+            return alert_from(sample)
+        await asyncio.sleep(0.5)
+    return None
+
+
+async def wait_for_symptom(env, timeout: float = 30.0, since: float | None = None) -> bool:
+    """Wait until a symptom onset (at or after `since`, if given) is visible in the customer-side series.
+    Tests that raise their own alert use this, so the agent is never asked to explain a symptom nobody can
+    see yet."""
+    import asyncio
+
+    from .evidence import detect_onset
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        onset = detect_onset(await env.sli_series(120))
+        if onset is not None and (since is None or onset >= since - 1):
+            return True
+        await asyncio.sleep(0.25)
+    return False

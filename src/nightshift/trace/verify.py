@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 
 from .keys import public_from_b64
-from .writer import GENESIS, event_hash
+from .writer import GENESIS, canonical, event_hash
 
 
 @dataclass
@@ -45,7 +46,9 @@ def fingerprint(pub_b64: str) -> str:
     return hashlib.sha256(pub_b64.encode()).hexdigest()[:16]
 
 
-def verify_trace(path: Path, extra_keys: list[str] | None = None) -> VerifyReport:
+def verify_trace(path: Path, extra_keys: list[str] | None = None, witness: str | None = None) -> VerifyReport:
+    """`witness` is the line NIGHTSHIFT puts in every email to on-call ("<file> event N hash H"): the copy
+    kept off this machine. The trace must still contain event N with hash H."""
     lines = [ln for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
     problems: list[str] = []
     if not lines:
@@ -53,10 +56,16 @@ def verify_trace(path: Path, extra_keys: list[str] | None = None) -> VerifyRepor
     events = []
     for i, line in enumerate(lines):
         try:
-            events.append(json.loads(line))
+            event = json.loads(line)
         except ValueError:
             problems.append(f"line {i + 1}: not valid JSON")
             return VerifyReport(False, i, 0, problems)
+        # The writer emits canonical JSON. Anything else (a duplicate key, reordered or re-spaced fields) could
+        # show a human reading the file something other than what was hashed, so it is rejected outright.
+        if not isinstance(event, dict) or canonical(event) != line:
+            problems.append(f"line {i + 1}: not in the canonical form the writer produces (duplicate keys or "
+                            "reformatting could make a reader see something other than what was hashed)")
+        events.append(event if isinstance(event, dict) else {})
 
     head = events[0]
     if head.get("type") != "trace_start":
@@ -103,6 +112,13 @@ def verify_trace(path: Path, extra_keys: list[str] | None = None) -> VerifyRepor
         problems.append("final checkpoint does not cover the whole trace")
     elif not legacy and not last["data"].get("final"):
         problems.append("trace ends at a periodic checkpoint, not the signed FINAL one (events were cut from the end)")
+    if witness:
+        m = re.search(r"event (\d+) hash ([0-9a-f]{64})", witness)
+        if not m:
+            problems.append("witness not understood: expected 'event N hash <64 hex characters>'")
+        elif int(m.group(1)) >= len(events) or events[int(m.group(1))].get("hash") != m.group(2):
+            problems.append(f"witness mismatch: event {m.group(1)} does not have the hash recorded off-host "
+                            "(the trace was rewritten or cut after that email was sent)")
     warnings = []
     if legacy:
         warnings.append("format-1 trace (written before final checkpoints existed): cutting events after its last "

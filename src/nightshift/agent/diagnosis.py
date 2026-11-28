@@ -15,10 +15,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..platform.environment import DEPENDS_ON
 from .evidence import Evidence
 
 CONFIDENCE_GATE = 70
 CAUSAL_WINDOW_S = 900  # a change up to 15 minutes before the symptom can be its cause
+
+
+def upstream_of(component: str, symptom: str) -> bool:
+    """True when `component` is a (transitive) dependency of where the symptom shows, in DEPENDS_ON."""
+    stack, seen = [symptom], {symptom}
+    while stack:
+        for dep in DEPENDS_ON.get(stack.pop(), ()):
+            if dep == component:
+                return True
+            if dep not in seen:
+                seen.add(dep)
+                stack.append(dep)
+    return False
 
 
 @dataclass
@@ -51,22 +65,36 @@ class Hypothesis:
     origin: str = "code"  # "code" or "model"
 
     @property
+    def ruled_out_by(self) -> list[str]:
+        """Required checks that measured False: any one of them rules the hypothesis out."""
+        return [c.name for c in self.checks if c.required and c.passed is False]
+
+    @property
     def confidence_pct(self) -> int:
-        # Enforced here, not by convention: untrusted evidence can never add confidence.
+        # Enforced here, not by convention: untrusted evidence can never add confidence, and a hypothesis
+        # ruled out by a failed required check has none, however much else seems to fit.
+        if self.ruled_out_by:
+            return 0
         return min(100, sum(c.weight for c in self.checks if c.passed and c.trusted))
 
     @property
     def status(self) -> str:
-        required = [c for c in self.checks if c.required]
-        if any(c.passed is False for c in required):
+        if self.ruled_out_by:
             return "invalidated"
-        if self.confidence_pct >= CONFIDENCE_GATE and all(c.passed for c in required):
+        if self.confidence_pct >= CONFIDENCE_GATE and all(c.passed for c in self.checks if c.required):
             return "validated"
         return "inconclusive"
 
+    @property
+    def verdict(self) -> str:
+        """One line for humans and the planner: why this hypothesis stands where it does."""
+        if self.ruled_out_by:
+            return f"invalidated: required check {', '.join(self.ruled_out_by)} failed"
+        return f"{self.status} at {self.confidence_pct}% (gate {CONFIDENCE_GATE}%)"
+
     def as_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "status": self.status, "confidence_pct": self.confidence_pct,
-                "origin": self.origin,
+                "ruled_out_by": self.ruled_out_by, "verdict": self.verdict, "origin": self.origin,
                 "checks": [{"name": c.name, "passed": c.passed, "weight": c.weight, "note": c.note,
                             "evidence": c.evidence, "required": c.required, "trusted": c.trusted} for c in self.checks]}
 
@@ -84,6 +112,10 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     payments_ok = probe.get("succeeded", 0) >= 2
     db_ok = "error" not in db and db.get("total", 0) < db.get("app_slots", db.get("max_connections", 40)) - 1
     deps_healthy = payments_ok and db_ok and disk < 90
+    # Measured health of what the api depends on (DEPENDS_ON): True / False, or None when not measured.
+    measured = {"payments": payments_ok, "postgres": db_ok, "disk": disk < 90, "redis": None}
+    failing_deps = [d for d in DEPENDS_ON["api"] if measured.get(d) is False]
+    unmeasured_deps = [d for d in DEPENDS_ON["api"] if measured.get(d) is None]
     live_errors = int((f.get("api_metrics") or {}).get("errors", 0) or 0)
     hyps: list[Hypothesis] = []
 
@@ -101,9 +133,12 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("deploy-before-onset", bool(last), 35,
               f"{new_v} went live {int(onset - last['ts'])}s before the symptom" if last
               else "no api deploy in the 15 minutes before the symptom", ev.ids("change log"), required=True),
-        Check("api-upstream-of-symptom", bool(failing), 15,
-              f"failing routes {sorted(failing)} are served by api, which sits upstream of the edge"
-              if failing else "no failing routes", ev.ids("loadgen SLI")),
+        # Causal rule, part 2: the changed component must be upstream of where the symptom shows. Walks the
+        # dependency graph (edge → nginx → api); a symptom no route shows cannot be blamed on anything.
+        Check("api-upstream-of-symptom", bool(failing) and upstream_of("api", "edge"), 15,
+              f"failing routes {sorted(failing)} are served by api, upstream of the edge (edge → nginx → api)"
+              if failing else "no route is failing: nothing for a deploy to explain", ev.ids("loadgen SLI"),
+              required=True),
         # Trusted: the platform's own 5xx counters for the process running the new release.
         Check("errors-come-from-the-new-release", live_errors > 0 and f.get("live_version") == new_v, 25,
               f"the {f.get('live_colour')} process running {new_v} returned {live_errors} server error(s) in 60s "
@@ -116,9 +151,13 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("previous-release-healthy", prev_ok, 15,
               f"{prev_v} is marked healthy and served here before" if prev_ok
               else f"no known-good previous release ({prev_v})", ev.ids("platform", "change log"), required=True),
-        Check("dependencies-healthy", deps_healthy, 10,
-              "payments, Postgres and disk all measure healthy" if deps_healthy else "a dependency is unhealthy",
-              ev.ids("payments probe", "postgres stats", "api health")),
+        # Causal rule, part 3: no failing dependency further upstream. If something the api depends on is
+        # failing, that is the better explanation, and rolling back the deploy would not fix it.
+        Check("dependencies-healthy", not failing_deps, 10,
+              (f"nothing the api depends on is failing ({', '.join(d for d in DEPENDS_ON['api'] if d not in unmeasured_deps)}"
+               f" measured healthy{'; ' + ', '.join(unmeasured_deps) + ' not measured' if unmeasured_deps else ''})")
+              if not failing_deps else f"{', '.join(failing_deps)} failing: a cause further upstream than the deploy",
+              ev.ids("payments probe", "postgres stats", "api health"), required=True),
         Check("diff-touches-failing-route (untrusted, corroboration only)",
               bool(failing & {f"/{a}" for a in diff_areas}) if diff_areas else None, 0,
               f"diff touches {sorted(diff_areas)}" if diff_areas else "diff not available", trusted=False),
@@ -145,7 +184,7 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     ])
     if f.get("log_level") == "DEBUG":
         h2.actions.append(("set_log_level", {"level": "INFO"}, "set api log level back to INFO"))
-    h2.actions.append(("rotate_logs", {"colour": f.get("live_colour", "blue")}, "rotate (copytruncate) the api log"))
+    h2.actions.append(("rotate_logs", {"colour": f.get("live_colour", "blue")}, "rotate the api log (frees the disk, keeps the newest 256 KB)"))
     hyps.append(h2)
 
     # ---------------------------------------------------------------- H3: upstream payments outage
@@ -186,9 +225,10 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
               f"{db.get('total')}/{slots} application connection slots in use (measured)" if measured
               else f"could not measure Postgres ({db.get('error', 'no data')[:80]})", ev.ids("postgres stats"),
               required=True),
+        # Required: an exhausted database is not proof the worker did it. Restart only the actual holder.
         Check("worker-holds-most", (db["total"] > 0 and worker_conns >= 0.5 * db["total"]) if measured else None, 30,
               f"worker holds {worker_conns} of {db.get('total')} connections (measured)" if measured
-              else "unknown: no measurement", ev.ids("postgres stats")),
+              else "unknown: no measurement", ev.ids("postgres stats"), required=True),
         # Trusted: only the route that writes to Postgres fails, measured from the customer side.
         Check("only-the-database-writing-route-fails", bool(failing) and failing <= {"/checkout"}, 20,
               f"failing routes: {sorted(failing)} (checkout is the only route that writes to Postgres)",

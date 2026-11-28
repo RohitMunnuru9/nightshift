@@ -22,8 +22,9 @@ POLICY_FILE = ROOT / "policies" / "nightshift.cedar"
 DEFAULT_CONTEXT: dict = {
     "confidence_pct": 0, "causal_ok": False, "tainted": False, "attested": False,
     "target_release_healthy": False, "target_release_served_here": False, "target_is_current": False,
-    "actions_this_incident": 0, "restarts_last_hour": 0, "rollbacks_last_hour": 0,
+    "actions_this_incident": 0, "restarts_last_hour": 0, "rollbacks_last_hour": 0, "rotations_last_hour": 0,
     "flag_known": False, "level_allowed": False, "recipient_allowlisted": False, "template_known": False,
+    "template": "", "recovery_verified": False, "upstream_cause_validated": False,
     "is_undo": False, "target_colour_healthy": False, "frozen": False, "autonomy_level": "auto",
 }
 
@@ -109,7 +110,7 @@ def python_decide(action: str, resource_uid: str, c: dict) -> tuple[bool, list[s
         forbids.append("no-tainted-arguments")
     if not c["attested"]:
         forbids.append("arguments-must-be-attested")
-    if c["actions_this_incident"] >= 8 and action != "notify_oncall":
+    if c["actions_this_incident"] >= 8 and not (action == "notify_oncall" or c["is_undo"]):
         forbids.append("blast-radius-budget")
     if action == "rollback_deploy" and c["rollbacks_last_hour"] >= 1:
         forbids.append("one-rollback-per-hour")
@@ -131,13 +132,15 @@ def python_decide(action: str, resource_uid: str, c: dict) -> tuple[bool, list[s
         permits.append("known-feature-flag")
     if action == "set_log_level" and api and c["level_allowed"] and c["confidence_pct"] >= 70:
         permits.append("safe-log-level")
-    if action == "rotate_logs" and api and c["confidence_pct"] >= 70:
+    if action == "rotate_logs" and api and c["confidence_pct"] >= 70 and c["rotations_last_hour"] < 3:
         permits.append("rotate-app-logs")
     if action == "switch_traffic" and api and c["is_undo"] and c["target_colour_healthy"]:
         permits.append("undo-traffic-switch")
     if action == "notify_oncall" and resource_uid == 'Channel::"email"' and c["recipient_allowlisted"] \
             and c["template_known"]:
         permits.append("page-the-oncall-human")
-    if action == "post_status" and resource_uid == 'Channel::"status_page"' and c["template_known"]:
+    if action == "post_status" and resource_uid == 'Channel::"status_page"' and c["template_known"] \
+            and (c["template"] != "resolved" or c["recovery_verified"]) \
+            and (c["template"] != "upstream_outage" or c["upstream_cause_validated"]):
         permits.append("templated-status-update")
     return bool(permits), permits

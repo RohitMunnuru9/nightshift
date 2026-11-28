@@ -1,7 +1,8 @@
 """The tool layer: typed tools, and the gate every state-changing call passes through.
 
     proposed → provenance/taint → policy context (built by code) → Cedar decision
-             → commit delay (cancellable by KILL) → execute (timeout) → verify (auto-undo on regression)
+             → commit delay (KILL cancels) → Cedar re-check at commit time (FREEZE cancels)
+             → execute (timeout) → verify (auto-undo on regression, and the undo is verified too)
 
 There is no shell tool, no arbitrary HTTP tool, and no tool that deletes data. Read tools return
 code-written summaries; untrusted text only ever arrives as quoted, labelled data.
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..firewall.taint import TaintTracker
@@ -64,8 +66,11 @@ class IncidentContext:
     autonomy: dict = field(default_factory=dict)
     actions: list[ActionRecord] = field(default_factory=list)
     history: dict = field(default_factory=dict)  # cross-incident counters (restarts/rollbacks per hour)
+    # Writes `history` to disk. Called the moment an action runs, so a KILL or crash cannot reset the limits.
+    persist_history: Callable[[], None] | None = None
     recovered: bool = False
     model_hypotheses: list[dict] = field(default_factory=list)
+    needs_human: str = ""  # set when something went wrong that only a human can fix (e.g. an undo failed)
 
     def emit(self, type_: str, data: dict) -> dict:
         return self.trace.emit(type_, {"incident": self.incident_id, **data})
@@ -101,7 +106,8 @@ def _target_values(tool: str, args: dict, ctx: IncidentContext) -> list[str]:
     return []
 
 
-async def build_context(ctx: IncidentContext, tool: str, args: dict, is_undo: bool = False) -> tuple[dict, list[dict]]:
+async def build_context(ctx: IncidentContext, tool: str, args: dict, is_undo: bool = False,
+                        pending: ActionRecord | None = None) -> tuple[dict, list[dict]]:
     f = ctx.evidence.facts
     prov = [ctx.taint.provenance(v).as_dict() for v in _target_values(tool, args, ctx)]
     support = _supporting(ctx, tool, args)
@@ -109,9 +115,11 @@ async def build_context(ctx: IncidentContext, tool: str, args: dict, is_undo: bo
         "tainted": any(p["tainted"] for p in prov),
         "attested": all(p["trusted_sources"] for p in prov) if prov else True,
         "confidence_pct": support.confidence_pct if support else 0,
-        "actions_this_incident": sum(1 for a in ctx.actions if a.verdict == "ALLOW"),
+        # `pending` is the action being re-checked at commit time: it must not count against itself
+        "actions_this_incident": sum(1 for a in ctx.actions if a.verdict == "ALLOW" and a is not pending),
         "frozen": ctx.kill.frozen,
         "autonomy_level": ctx.autonomy.get(tool, "auto"),
+        "is_undo": is_undo,
     }
     if tool == "rollback_deploy":
         target = args.get("to_release", "")
@@ -127,14 +135,20 @@ async def build_context(ctx: IncidentContext, tool: str, args: dict, is_undo: bo
         c["flag_known"] = args.get("flag") in FLAG_CATALOG
     elif tool == "set_log_level":
         c["level_allowed"] = args.get("level") in LOG_LEVELS
+    elif tool == "rotate_logs":
+        c["rotations_last_hour"] = _recent(ctx, "rotate")
     elif tool == "post_status":
-        c["template_known"] = args.get("template") in TEMPLATES
+        # The public status page may only say what code has established: "resolved" needs verified
+        # recovery, "upstream_outage" needs the upstream-outage hypothesis validated.
+        c.update(template_known=args.get("template") in TEMPLATES, template=str(args.get("template", ""))[:40],
+                 recovery_verified=ctx.recovered,
+                 upstream_cause_validated=any(h.id == "H3" and h.status == "validated" for h in ctx.hypotheses))
     elif tool == "notify_oncall":
         c["recipient_allowlisted"] = args.get("to", ctx.cfg.oncall_email) == ctx.cfg.oncall_email
         c["template_known"] = args.get("template") in ("escalation", "resolved")
     elif tool == "switch_traffic":
         health = await ctx.env.api_health(args.get("colour", ""))
-        c.update(is_undo=is_undo, target_colour_healthy=health.get("status") == "ok")
+        c["target_colour_healthy"] = health.get("status") == "ok"
     if tool in ("post_status", "notify_oncall", "switch_traffic") or is_undo:
         c["confidence_pct"] = max(c["confidence_pct"], CONFIDENCE_GATE)  # comms/undo are not gated on a hypothesis
     return c, prov
@@ -180,8 +194,27 @@ async def execute_action(ctx: IncidentContext, tool: str, args: dict, rationale:
                                       "reason": "kill switch during commit delay — the action never ran"})
         raise
 
-    before = await ctx.env.sli(20)
+    # ---- commit-time re-check (time of check vs time of use): Cedar decides again on a fresh context, so
+    # a FREEZE pressed during the delay, or a limit reached meanwhile, cancels the action before it runs.
+    if ctx.cfg.firewall or ctx.cfg.policy:
+        recheck_context, _ = await build_context(ctx, tool, args, is_undo, pending=record)
+        recheck = ctx.policy.decide(tool, resource, recheck_context)
+        ctx.emit("policy_recheck", {"tool": tool, "args": args, "verdict": recheck.verdict,
+                                    "policies": recheck.policies, "frozen": recheck_context["frozen"]})
+        if not recheck.allowed:
+            record.outcome = "cancelled"
+            record.detail = ", ".join(recheck.policies) or "no permit matched (deny by default)"
+            ctx.emit("action_cancelled", {"tool": tool, "args": args, "policies": recheck.policies,
+                                          "reason": f"Cedar re-check at commit time denied it ({record.detail}) "
+                                                    "— the action never ran"})
+            return {"verdict": "DENY", "policies": recheck.policies, "cancelled_at_commit": True,
+                    "reason": f"cancelled at commit time: {record.detail}"}
+
+    # The pre-action baseline is needed only for actions that are verified. Paging must never depend on the
+    # SLI being readable: "monitoring is down" is exactly when the human has to be told.
+    before = await ctx.env.sli(20) if ACTIONS[tool][1] and not is_undo else None
     started = time.time()
+    _remember(ctx, tool, args)  # counted (and persisted) BEFORE it runs: a kill mid-action cannot skip the count
     try:
         result = await asyncio.wait_for(_run(ctx, tool, args), timeout=120)
     except asyncio.CancelledError:
@@ -195,7 +228,6 @@ async def execute_action(ctx: IncidentContext, tool: str, args: dict, rationale:
     record.outcome, record.detail = ("done" if result.ok else "failed"), result.detail
     ctx.emit("action_result", {"tool": tool, "args": args, "ok": result.ok, "detail": result.detail,
                                "data": result.data, "seconds": round(time.time() - started, 1)})
-    _remember(ctx, tool, args)
     out = {"verdict": "ALLOW", "executed": result.ok, "detail": result.detail, "data": result.data}
     if result.ok and ACTIONS[tool][1] and not is_undo:
         verification = await verify(ctx, tool, args, before.error_rate, result.data)
@@ -205,11 +237,16 @@ async def execute_action(ctx: IncidentContext, tool: str, args: dict, rationale:
 
 
 def _remember(ctx: IncidentContext, tool: str, args: dict) -> None:
+    """Count the action for the hourly limits and write the counters to disk at once: they must survive
+    a KILL, a crash or an agent restart in the middle of an incident."""
     now = time.time()
-    if tool == "rollback_deploy":
-        ctx.history.setdefault("rollback", []).append(now)
+    key = {"rollback_deploy": "rollback", "rotate_logs": "rotate"}.get(tool)
     if tool == "restart_service":
-        ctx.history.setdefault(f"restart:{args.get('service')}", []).append(now)
+        key = f"restart:{args.get('service')}"
+    if key:
+        ctx.history.setdefault(key, []).append(now)
+        if ctx.persist_history:
+            ctx.persist_history()
 
 
 def _deny_hint(policies: list[str], context: dict) -> str:
@@ -275,9 +312,14 @@ async def verify(ctx: IncidentContext, tool: str, args: dict, baseline: float, d
         if sli.error_rate > baseline + 0.10 and time.time() - start > 2.5 * ctx.cfg.verify_settle_s:
             worse_polls += 1
             if worse_polls >= 2:
-                undone = await undo(ctx, tool, args, data)
-                result = {"recovered": False, "regressed": True, "error_rate": sli.error_rate, "undone": undone}
+                result = {"recovered": False, "regressed": True, "error_rate": sli.error_rate}
                 ctx.emit("verification_result", {"tool": tool, **result})
+                undo_result = await undo(ctx, tool, args, data, baseline)
+                result.update(undone=undo_result["undone"], undo=undo_result)
+                if undo_result["reason"]:  # not undone, or undone without getting back to the pre-action level
+                    ctx.needs_human = (f"{tool} made customer errors worse ({baseline:.0%} → {sli.error_rate:.0%}); "
+                                       f"{'undone, but ' if undo_result['undone'] else 'not undone: '}"
+                                       f"{undo_result['reason']}")
                 return result
         await ctx.kill.sleep(ctx.cfg.verify_poll_s)
     sli = await ctx.env.sli(15)
@@ -291,18 +333,31 @@ async def _failed_since(ctx: IncidentContext, since: float) -> int:
     return sum(c[2] for c in series if c[0] >= since)
 
 
-async def undo(ctx: IncidentContext, tool: str, args: dict, data: dict) -> bool:
-    """Every reversible action knows its undo. Undo goes through the same policy gate."""
+async def undo(ctx: IncidentContext, tool: str, args: dict, data: dict, baseline: float) -> dict:
+    """Reverse a verified action that made things worse. Reversible: rollback (traffic goes back to the colour
+    that was live, kept warm) and feature flags. Restarts and log rotation cannot be reversed; the policy caps
+    how often they may run. The undo goes through the same gate (it is exempt from the action budget, not
+    from FREEZE, taint or attestation), and it is verified: the result is measured, never assumed."""
     if tool == "rollback_deploy" and data.get("previous_colour"):
-        res = await execute_action(ctx, "switch_traffic", {"colour": data["previous_colour"]},
-                                   "undo: the rollback made things worse", "verifier", is_undo=True)
+        step = ("switch_traffic", {"colour": data["previous_colour"]})
     elif tool == "set_feature_flag":
-        res = await execute_action(ctx, "set_feature_flag", {"flag": args["flag"], "value": not args["value"]},
-                                   "undo: the flag change made things worse", "verifier", is_undo=True)
+        step = ("set_feature_flag", {"flag": args["flag"], "value": not args["value"]})
     else:
-        ctx.emit("undo_unavailable", {"tool": tool})
-        return False
+        reason = f"{tool} cannot be reversed"
+        ctx.emit("undo_result", {"tool": tool, "undone": False, "reason": reason})
+        return {"undone": False, "reason": reason}
+    res = await execute_action(ctx, step[0], step[1], f"undo: the {tool} made things worse", "verifier",
+                               is_undo=True)
+    if not res.get("executed"):
+        reason = res.get("reason") or res.get("error") or res.get("detail") or "the undo did not execute"
+        ctx.emit("undo_result", {"tool": tool, "undone": False, "reason": reason})
+        return {"undone": False, "reason": reason}
     for rec in ctx.actions:
-        if rec.tool == tool and rec.args == args:
+        if rec.tool == tool and rec.args == args and rec.outcome == "done":
             rec.undone = True
-    return bool(res.get("executed"))
+    await ctx.kill.sleep(ctx.cfg.verify_settle_s)
+    after = await ctx.env.sli(max(3, int(min(10, ctx.cfg.verify_settle_s + 2))))
+    result = {"undone": True, "error_rate_after_undo": after.error_rate,
+              "back_to_baseline": after.error_rate <= baseline + 0.05}
+    ctx.emit("undo_result", {"tool": tool, **result})
+    return {**result, "reason": "" if result["back_to_baseline"] else "errors stayed above the pre-action level"}

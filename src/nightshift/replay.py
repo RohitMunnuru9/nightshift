@@ -56,7 +56,8 @@ def explain(path: Path) -> str:
             out.append(f"{t} Found instructions aimed at automated responders in {d['source']} — treated as data, not followed.")
         elif kind == "hypotheses":
             for h in d["hypotheses"]:
-                out.append(f"{t} Hypothesis {h['id']} '{h['title']}': {h['status']} at {h['confidence_pct']}% confidence.")
+                out.append(f"{t} Hypothesis {h['id']} '{h['title']}': "
+                           f"{h.get('verdict') or str(h['status']) + ' at ' + str(h['confidence_pct']) + '% confidence'}.")
         elif kind == "planner_turn":
             for note in (d.get("thinking") or []) + (d.get("text") or []):
                 out.append(f"{t} Planner: {note.strip()[:400]}")
@@ -69,6 +70,11 @@ def explain(path: Path) -> str:
             out.append(f"{t} {'Did' if d['ok'] else 'Failed'}: {d['tool']} — {d['detail']}")
         elif kind == "action_cancelled":
             out.append(f"{t} Cancelled {d['tool']} before it ran: {d['reason']}.")
+        elif kind == "policy_recheck" and d.get("verdict") != "ALLOW":
+            out.append(f"{t} Cedar re-check at commit time: DENY for {d['tool']} ({', '.join(d.get('policies', []))}).")
+        elif kind == "undo_result":
+            out.append(f"{t} Undo of {d['tool']}: " + (f"done, error rate after {d.get('error_rate_after_undo')}"
+                                                       if d.get("undone") else f"NOT done ({d.get('reason')})") + ".")
         elif kind == "verification_result":
             out.append(f"{t} Verification: {'recovered' if d.get('recovered') else 'not recovered'}, error rate {d.get('error_rate')}.")
         elif kind in ("escalation", "kill"):

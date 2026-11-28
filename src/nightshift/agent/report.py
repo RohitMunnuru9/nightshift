@@ -35,7 +35,7 @@ def write_report(ctx, alert: dict, outcome) -> Path:
         "",
     ]
     for h in ctx.hypotheses:
-        lines.append(f"### {h.id} {h.title} — **{h.status}** ({h.confidence_pct}%)")
+        lines.append(f"### {h.id} {h.title} — **{h.verdict}**")
         for c in h.checks:
             mark = "✓" if c.passed else ("✗" if c.passed is False else "?")
             trust = "" if c.trusted else " _(untrusted, corroboration only)_"

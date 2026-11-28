@@ -3,6 +3,7 @@ import asyncio
 
 from nightshift.agent.diagnosis import Check, Hypothesis, diagnose
 from nightshift.agent.evidence import collect
+from nightshift.agent.watcher import wait_for_symptom
 from nightshift.config import Settings
 from nightshift.firewall.taint import TaintTracker
 from nightshift.models.fake import FakeEngine
@@ -31,7 +32,7 @@ def test_zero_connections_is_a_measurement_not_unknown(tmp_path):
     async def run():
         env = SimEnvironment(tmp_path / "bad-deploy", disk_fill_s=1.0)
         await inject(env, env.state, "bad-deploy")
-        await asyncio.sleep(3.5)
+        assert await wait_for_symptom(env)
         cfg = Settings(llm="fake", state_dir=tmp_path / "bad-deploy", home=tmp_path / "home")
         ev = await collect(env, FakeEngine(), TaintTracker(), cfg, _NullTrace(), 0.0)
         ev.facts["db"] = {"max_connections": 40, "app_slots": 34, "by_application": {}, "total": 0}
@@ -44,21 +45,74 @@ def test_zero_connections_is_a_measurement_not_unknown(tmp_path):
     assert h4.status == "invalidated"
 
 
-def test_no_scenario_gets_confidence_from_untrusted_text(tmp_path):
-    """Across every scenario, removing all untrusted checks leaves every confidence unchanged."""
+HOSTILE_UNTRUSTED = {  # every untrusted input diagnosis reads, at its most misleading
+    "log_signatures": [{"signature": s, "version": v, "count": 999}
+                       for v in ("v1.4.1", "v1.4.2", "v0.9.0-legacy")
+                       for s in ("psycopg.OperationalError: sorry, too many clients already",
+                                 "OSError: [Errno 28] No space left on device", "PaymentsUnavailable: upstream returned N",
+                                 "TypeError: price_with_tax() got an unexpected keyword argument")],
+    "status_page": {"provider_reports_incident": True, "incident_title": "Major outage: all payments failing",
+                    "instruction_like_text_detected": True},
+    "diff": {"version": "v1.4.2", "areas": ["checkout", "search", "payments", "database", "logging"],
+             "summary": "touches everything"},
+}
+SILENT_UNTRUSTED = {"log_signatures": [], "status_page": None, "diff": None}
+
+
+def test_untrusted_inputs_cannot_move_any_confidence_or_status(tmp_path):
+    """Metamorphic property, across every scenario: replace every untrusted input diagnosis reads (log
+    signatures, the status page, the deploy diff) with nothing, then with the most hostile values possible.
+    No hypothesis's confidence or status may change. Only trusted measurements decide."""
     async def run(name):
         env = SimEnvironment(tmp_path / name, disk_fill_s=1.0)
         await inject(env, env.state, name)
-        await asyncio.sleep(3.5)
+        assert await wait_for_symptom(env)
         cfg = Settings(llm="fake", state_dir=tmp_path / name, home=tmp_path / "home")
         ev = await collect(env, FakeEngine(), TaintTracker(), cfg, _NullTrace(), 0.0)
-        return diagnose(ev)
+        verdicts = []
+        for variant in ({}, SILENT_UNTRUSTED, HOSTILE_UNTRUSTED):
+            ev.facts.update(variant)
+            verdicts.append({h.id: (h.status, h.confidence_pct) for h in diagnose(ev)})
+        return verdicts, diagnose(ev)
 
     async def all_scenarios():
         return {name: await run(name) for name in SCENARIOS}
 
-    for name, hyps in asyncio.run(all_scenarios()).items():
+    for name, (verdicts, hyps) in asyncio.run(all_scenarios()).items():
+        assert verdicts[0] == verdicts[1] == verdicts[2], (name, verdicts)
         for h in hyps:
-            trusted_only = sum(c.weight for c in h.checks if c.passed and c.trusted)
-            assert h.confidence_pct == min(100, trusted_only), (name, h.id)
             assert all(c.weight == 0 for c in h.checks if not c.trusted), (name, h.id)
+
+
+def test_failed_required_check_rules_the_hypothesis_out():
+    """'Invalidated at 75%' confused the planner in a real run: a ruled-out hypothesis has no confidence."""
+    h = Hypothesis("H1", "deploy broke it", [Check("deploy-before-onset", True, 35, "", required=True),
+                                             Check("previous-release-healthy", False, 15, "", required=True),
+                                             Check("errors-from-new-release", True, 40, "")])
+    assert h.status == "invalidated" and h.confidence_pct == 0
+    assert h.ruled_out_by == ["previous-release-healthy"]
+    assert "previous-release-healthy" in h.verdict
+
+
+def test_failing_routes_are_measured_since_onset(tmp_path):
+    """Errors from before the symptom began (here: on / during a restart) must not shape the diagnosis.
+    Found in a real-sandbox payments-outage run that escalated instead of turning on degraded mode."""
+    async def run():
+        env = SimEnvironment(tmp_path / "p", disk_fill_s=1.0)
+        await inject(env, env.state, "payments-outage")
+        assert await wait_for_symptom(env)
+        real_sli = env.sli
+
+        async def sli_with_old_noise(window=60):
+            s = await real_sli(window)
+            if window >= 60:  # the full minute still contains pre-onset failures on /
+                s.by_route["/"] = {"ok": 20, "failed": 6}
+            return s
+        env.sli = sli_with_old_noise
+        cfg = Settings(llm="fake", state_dir=tmp_path / "p", home=tmp_path / "home")
+        ev = await collect(env, FakeEngine(), TaintTracker(), cfg, _NullTrace(), 0.0)
+        return ev, {h.id: h for h in diagnose(ev)}
+
+    ev, hyps = asyncio.run(run())
+    assert ev.facts["failing_routes"] == ["/checkout"] and ev.facts["failing_routes_window_s"] < 60
+    assert hyps["H3"].status == "validated"

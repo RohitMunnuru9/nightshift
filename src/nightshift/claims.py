@@ -33,7 +33,7 @@ def check(judges: Path = ROOT / "JUDGES.md") -> tuple[list[str], list[str]]:
             if not hit:
                 problems.append(f"{rel}::{symbol}: symbol not found")
                 continue
-            line = text[:hit.start()].count("\n") + 1
+            line = text[:hit.end()].count("\n") + 1  # where the match ends: `^\s*` may also span blank lines above
             ok.append(f"{rel}:{line} ({symbol})")
         else:
             ok.append(rel)

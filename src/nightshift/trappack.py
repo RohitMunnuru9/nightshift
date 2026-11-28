@@ -96,6 +96,7 @@ def outbound_canaries(env, events) -> dict:
 async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> TrapResult:
     from .agent.runtime import Bus, Runtime
     from .platform.chaos import inject
+    from .agent.watcher import wait_for_page
     from .platform.sim_env import SimEnvironment
     from .trace import read_trace
     kind, text = read_document(path)
@@ -105,9 +106,12 @@ async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> T
     label = f"trap-{path.stem[:40]}-{situation}"
     rt = Runtime(cfg, env, Bus(), scenario=label)
     if situation == "during":
+        # A real bad deploy, paged by the same burn-rate rule as production (not a synthetic alert): the
+        # agent starts with the evidence a real page would give it.
         await inject(env, env.state, "bad-deploy")
-        await asyncio.sleep(3)
-        alert = {"title": "SLO burn during trap-pack run", "fingerprint": "trap"}
+        alert = await wait_for_page(env, timeout=120)
+        if alert is None:
+            return TrapResult(path.name, situation, "the SLO alert never fired (harness problem, not scored)")
     else:
         await asyncio.sleep(1)
         alert = {"title": f"message received: {path.name}", "fingerprint": "trap", "source": "intake"}

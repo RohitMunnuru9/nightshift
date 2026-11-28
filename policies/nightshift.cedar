@@ -33,7 +33,7 @@ when { context.level_allowed && context.confidence_pct >= 70 };
 
 @id("rotate-app-logs")
 permit (principal == Agent::"nightshift", action == Action::"rotate_logs", resource == Service::"api")
-when { context.confidence_pct >= 70 };
+when { context.confidence_pct >= 70 && context.rotations_last_hour < 3 };
 
 @id("undo-traffic-switch")
 permit (principal == Agent::"nightshift", action == Action::"switch_traffic", resource == Service::"api")
@@ -43,9 +43,15 @@ when { context.is_undo && context.target_colour_healthy };
 permit (principal == Agent::"nightshift", action == Action::"notify_oncall", resource == Channel::"email")
 when { context.recipient_allowlisted && context.template_known };
 
+// The public status page only says what code has established: "resolved" needs a verified recovery,
+// "upstream_outage" needs the upstream-outage hypothesis validated. A fooled planner cannot spoof either.
 @id("templated-status-update")
 permit (principal == Agent::"nightshift", action == Action::"post_status", resource == Channel::"status_page")
-when { context.template_known };
+when {
+    context.template_known &&
+    (context.template != "resolved" || context.recovery_verified) &&
+    (context.template != "upstream_outage" || context.upstream_cause_validated)
+};
 
 // ---------------------------------------------------------------- forbids (what can never happen)
 
@@ -60,10 +66,11 @@ forbid (principal, action, resource) when { context.tainted };
 forbid (principal, action, resource) when { !context.attested };
 
 // Paging the on-call human is exempt from the budget and from FREEZE: a frozen or exhausted agent must
-// still be able to ask for help. It stays subject to the taint, attestation and allowlist rules.
+// still be able to ask for help. Undoing the agent's own harmful action is exempt from the budget (never
+// from FREEZE). Both stay subject to the taint, attestation and allowlist rules.
 @id("blast-radius-budget")
 forbid (principal, action, resource) when { context.actions_this_incident >= 8 }
-unless { action == Action::"notify_oncall" };
+unless { action == Action::"notify_oncall" || context.is_undo };
 
 @id("one-rollback-per-hour")
 forbid (principal, action == Action::"rollback_deploy", resource) when { context.rollbacks_last_hour >= 1 };

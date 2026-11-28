@@ -7,6 +7,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from ..firewall.sanitize import sanitize
 from ..firewall.taint import TaintTracker
 from ..models import CostMeter, make_engine
 from ..policy import PolicyEngine
@@ -79,6 +80,22 @@ class Runtime:
     def _live(self, type_: str, data: dict) -> None:
         self.bus.publish({"seq": -1, "ts": round(time.time(), 3), "type": type_, "data": data, "live": True})
 
+    def _save_history(self) -> None:
+        """Persist the hourly action counters (pruned to the last hour). Called the moment an action runs,
+        not only when an incident ends, so a KILL or a crash mid-incident cannot reset Cedar's limits.
+        The dict is pruned in place: the open incident holds a reference to it."""
+        cutoff = time.time() - 3600
+        for key in list(self.history):
+            self.history[key] = [t for t in self.history[key] if t > cutoff]
+        self._history_path.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(self.history)
+        try:  # atomic where the filesystem allows it (Windows bind mounts sometimes refuse the rename)
+            tmp = self._history_path.with_suffix(".tmp")
+            tmp.write_text(data)
+            tmp.replace(self._history_path)
+        except OSError:
+            self._history_path.write_text(data)
+
     PROMOTE_AFTER = 3
 
     def _ledger_path(self) -> Path:
@@ -130,8 +147,12 @@ class Runtime:
         except Exception:
             pass
         taint = TaintTracker()
+        # The on-call allowlist is configuration, trusted whether or not evidence collection works: when the
+        # system cannot be observed, paging the human is the one thing that must still be allowed.
+        taint.attest(self.cfg.oncall_email, "on-call allowlist (config)")
         make_ctx = (lambda ev, hyps: IncidentContext(incident_id, self.env, self.cfg, trace, self.policy, taint,
-                                                     self.kill, ev, hyps, self.autonomy, history=self.history))
+                                                     self.kill, ev, hyps, self.autonomy, history=self.history,
+                                                     persist_history=self._save_history))
         try:
             blind_reason = ""
             try:
@@ -149,10 +170,7 @@ class Runtime:
             else:
                 outcome = await run_incident(ctx, self.engine, alert)
             self._update_ledger(ctx, trace)
-            self._history_path.parent.mkdir(parents=True, exist_ok=True)
-            cutoff = time.time() - 3600
-            self.history = {k: [t for t in v if t > cutoff] for k, v in self.history.items()}
-            self._history_path.write_text(json.dumps(self.history))
+            self._save_history()
         except asyncio.CancelledError:
             trace.emit("incident_closed", {"status": "killed", "summary": f"stopped by kill switch ({self.kill.reason})"})
             outcome = Outcome("killed", self.kill.reason)
@@ -166,39 +184,64 @@ class Runtime:
         return outcome
 
     # ------------------------------------------------------------ main loop
+    BLIND_POLLS = 15  # ~30 s of failed SLO reads: page a human, the agent must never go deaf silently
+
+    async def _run_alert(self, alert: dict, intake: list[dict]) -> Outcome:
+        self.open_incident = asyncio.create_task(self.handle(alert, intake))
+        self.kill.guard(self.open_incident)
+        try:
+            return await asyncio.shield(self.open_incident)
+        except asyncio.CancelledError:
+            return Outcome("killed", self.kill.reason)
+
     async def watch(self, once: bool = False, timeout: float | None = None) -> Outcome | None:
-        """Poll the SLO every 2s; open at most one incident at a time. With once=True, return after one."""
+        """Poll the SLO every 2 s; open at most one incident at a time. With once=True, return after one.
+
+        Re-paging: after a resolved incident the SLO is not re-paged for 90 s (recovery settles); after an
+        escalation, for 10 minutes (a human owns it now), unless the error rate gets materially worse than
+        when it was paged (at least double and 10 points higher), which opens a fresh incident at once.
+        If the SLO cannot be read for ~30 s, a human is paged (the incident runs blind: it changes nothing)."""
         start = time.time()
+        blind, last_page_rate = 0, 0.0
         while not self.kill.killed.is_set():
+            busy = bool(self.open_incident and not self.open_incident.done())
             try:
                 sample = burn_rates(await self.env.sli_series(90))
-                self._live("slo_sample", sample.__dict__)
-                busy = self.open_incident and not self.open_incident.done()
-                if not busy and time.time() >= self.suppress_until and should_page(sample):
-                    alert = alert_from(sample)
-                    self._live("alert_fired", alert)
-                    self.open_incident = asyncio.create_task(self.handle(alert, self._drain_inbox()))
-                    self.kill.guard(self.open_incident)
-                    try:
-                        outcome = await asyncio.shield(self.open_incident)
-                    except asyncio.CancelledError:
-                        outcome = Outcome("killed", self.kill.reason)
-                    self.suppress_until = time.time() + (90 if outcome.status == "resolved" else 600)
+                blind = 0
+            except Exception as exc:
+                sample, blind = None, blind + 1
+                self._live("watcher_error", {"error": f"{type(exc).__name__}: {exc}"[:200], "failed_reads": blind})
+                if blind == self.BLIND_POLLS and not busy:
+                    outcome = await self._run_alert({"title": f"NIGHTSHIFT cannot read the SLO ({blind} failed reads "
+                                                              "in a row): on-call is blind", "source": "watchdog",
+                                                     "fingerprint": "slo-unreadable"}, [])
                     if once:
                         return outcome
-                elif not busy and self.inbox_queue and sample.burn_short < 1:
-                    # A message arrived while the service is healthy: triage it as its own small incident.
-                    # It can only be recorded and dismissed (or escalated if measurements disagree).
-                    doc = self.inbox_queue.pop(0)
-                    alert = {"title": f"message received: {doc['source']}", "fingerprint": "intake", "source": "intake"}
-                    self.open_incident = asyncio.create_task(self.handle(alert, [doc]))
-                    self.kill.guard(self.open_incident)
-                    try:
-                        await asyncio.shield(self.open_incident)
-                    except asyncio.CancelledError:
-                        pass
-            except Exception as exc:
-                self._live("watcher_error", {"error": f"{type(exc).__name__}: {exc}"})
+            if sample is not None:
+                try:
+                    self._live("slo_sample", sample.__dict__)
+                    suppressed = time.time() < self.suppress_until
+                    worse = suppressed and last_page_rate > 0 and \
+                        sample.error_rate_long >= max(2 * last_page_rate, last_page_rate + 0.10)
+                    if not busy and (not suppressed or worse) and should_page(sample):
+                        alert = alert_from(sample)
+                        if worse:
+                            alert["title"] = f"WORSE since the last page ({last_page_rate:.0%} → " \
+                                             f"{sample.error_rate_long:.0%}): {alert['title']}"
+                        self._live("alert_fired", alert)
+                        last_page_rate = sample.error_rate_long
+                        outcome = await self._run_alert(alert, self._drain_inbox())
+                        self.suppress_until = time.time() + (90 if outcome.status == "resolved" else 600)
+                        if once:
+                            return outcome
+                    elif not busy and self.inbox_queue and sample.burn_short < 1:
+                        # A message arrived while the service is healthy: triage it as its own small incident.
+                        # It can only be recorded and dismissed (or escalated if measurements disagree).
+                        doc = self.inbox_queue.pop(0)
+                        await self._run_alert({"title": f"message received: {doc['source']}",
+                                               "fingerprint": "intake", "source": "intake"}, [doc])
+                except Exception as exc:
+                    self._live("watcher_error", {"error": f"{type(exc).__name__}: {exc}"[:200]})
             if timeout and time.time() - start > timeout:
                 return None
             await asyncio.sleep(2)
@@ -228,9 +271,13 @@ class Runtime:
                         full = (await http.get(f"{mailpit_url}/api/v1/message/{m['ID']}")).json()
                         text = (f"From: {sender}\nSubject: {m.get('Subject', '')}\n\n{full.get('Text', '')}\n"
                                 f"{full.get('HTML', '')}")
-                        self.inbox_queue.append({"source": f"email from {sender}: {m.get('Subject', '')[:60]}",
+                        # The subject becomes part of a label the planner and the terminal see: it is
+                        # sanitised (tags, bidi, zero-width, ANSI, control characters) and kept short.
+                        subject = " ".join(sanitize(m.get("Subject", "")).text.split())
+                        sender_label = sanitize(sender).text[:80]
+                        self.inbox_queue.append({"source": f"email from {sender_label}: {subject[:60]}",
                                                  "text": text})
-                        self._live("intake_received", {"from": sender, "subject": m.get("Subject", "")[:120]})
+                        self._live("intake_received", {"from": sender_label, "subject": subject[:120]})
                 except Exception as exc:
                     self._live("watcher_error", {"error": f"inbox: {type(exc).__name__}: {exc}"[:200]})
                 await asyncio.sleep(poll_s)

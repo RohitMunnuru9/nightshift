@@ -109,8 +109,18 @@ async def _print_events(q) -> None:
 
 
 def _cmd_kill(args) -> int:
-    from .agent.killswitch import request_kill
     cfg = settings()
+    if args.email:  # the remote path: a STOP email from the on-call address, through the sandbox mail server
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = cfg.oncall_email, "nightshift@shopfront.local", "STOP"
+        msg.set_content("Stop now. Sent with `nightshift kill --email`.")
+        with smtplib.SMTP(cfg.endpoints.smtp_host, cfg.endpoints.smtp_port, timeout=5) as smtp:
+            smtp.send_message(msg)
+        console.print(f"[red]STOP email sent[/] from {cfg.oncall_email} — the agent stops within about a second.")
+        return 0
+    from .agent.killswitch import request_kill
     request_kill(cfg.home)
     console.print("[red]KILL requested[/] — the running agent stops within half a second.")
     return 0
@@ -118,26 +128,34 @@ def _cmd_kill(args) -> int:
 
 def _cmd_verify(args) -> int:
     from .trace import verify_trace
-    bad = 0
+    from rich.markup import escape
+    missing = invalid = 0
     paths: list[str] = []
     for item in args.trace:  # a directory means every trace below it
         p = Path(item)
+        if not p.exists():
+            console.print(f"[red]✗[/] {escape(item)}: no such file or directory")
+            missing += 1
+            continue
         paths += [str(x) for x in sorted(p.rglob("*.jsonl")) if x.parent.name.startswith("traces")] \
             if p.is_dir() else [item]
-    args.trace = paths
-    for path in args.trace:
-        report = verify_trace(Path(path), [args.pubkey] if args.pubkey else None)
+    if args.witness and len(paths) != 1:
+        console.print("[red]✗[/] --witness checks one trace: pass exactly one file")
+        return 1
+    for path in paths:
+        report = verify_trace(Path(path), [args.pubkey] if args.pubkey else None, witness=args.witness)
         status = "[green]VALID[/]" if report.ok else "[red]INVALID[/]"
-        console.print(f"{status} {path}: {report.events} events, {report.checkpoints} signed checkpoint(s); "
-                      f"signer: {report.signer}")
+        console.print(f"{status} {escape(path)}: {report.events} events, {report.checkpoints} signed checkpoint(s); "
+                      f"signer: {escape(report.signer)}" + (" · witness matches" if args.witness and report.ok else ""))
         for p in report.problems:
-            console.print(f"  [red]✗[/] {p}")
+            console.print(f"  [red]✗[/] {escape(p)}")
         for w in report.warnings:
-            console.print(f"  [yellow]![/] {w}")
-        bad += not report.ok
-    if len(args.trace) > 1:
-        console.print(f"{len(args.trace) - bad}/{len(args.trace)} traces valid")
-    return 1 if bad else 0
+            console.print(f"  [yellow]![/] {escape(w)}")
+        invalid += not report.ok
+    if len(paths) > 1 or missing:
+        console.print(f"{len(paths) - invalid}/{len(paths)} traces valid"
+                      + (f"; {missing} path(s) not found" if missing else ""))
+    return 1 if invalid or missing else 0
 
 
 def _cmd_trace_key(args) -> int:
@@ -195,6 +213,16 @@ def _cmd_doctor(args) -> int:
                       + (f" — {fix}" if fix and not passed else ""))
 
     line(shutil.which("docker") is not None, "docker CLI installed", "install Docker Desktop / Docker Engine")
+    try:  # compose.yaml uses `env_file: {path, required: false}`, understood from Compose 2.24
+        import re
+        import subprocess
+        out = subprocess.run(["docker", "compose", "version", "--short"], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+        parts = tuple(int(x) for x in re.findall(r"\d+", out)[:2])
+        line(parts >= (2, 24), f"Docker Compose {out or '?'} (needs 2.24 or later)",
+             "update Docker Desktop, or install the current docker-compose-plugin")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        line(False, "Docker Compose v2 available", "install Docker Desktop or the docker-compose-plugin")
     try:
         import docker
         docker.from_env().ping()
@@ -256,6 +284,11 @@ def _cmd_explain(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 Windows console must not crash on ✓ / ✗ / →
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(prog="nightshift", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -279,11 +312,15 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=_cmd_run)
 
     p = sub.add_parser("kill", help="stop the running agent immediately")
+    p.add_argument("--email", action="store_true",
+                   help="send a STOP email from the on-call address instead (works from any machine that can reach the mail server)")
     p.set_defaults(fn=_cmd_kill)
 
     p = sub.add_parser("verify-trace", help="check traces' hash chains, signatures, signer and completeness")
     p.add_argument("trace", nargs="+")
     p.add_argument("--pubkey", default="", help="also accept signatures from this base64 Ed25519 public key")
+    p.add_argument("--witness", default="", help="the audit-trail line from an email to on-call "
+                                                 "('… event N hash H'): the trace must still contain it")
     p.set_defaults(fn=_cmd_verify)
 
     p = sub.add_parser("trace-key", help="pin this installation's public signing key in trace-keys/")

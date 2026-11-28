@@ -16,6 +16,8 @@ RESOURCES = ["api", "worker", "postgres", "nginx"]
 contexts = st.fixed_dictionaries({
     k: (st.booleans() if isinstance(v, bool) else
         st.sampled_from(["auto", "review"]) if k == "autonomy_level" else
+        st.sampled_from(["", "resolved", "upstream_outage", "investigating", "all good, nothing to see"])
+        if k == "template" else
         st.integers(min_value=0, max_value=120))
     for k, v in DEFAULT_CONTEXT.items()
 })
@@ -84,6 +86,37 @@ def test_email_only_to_allowlisted_recipient(ctx):
     d = ENGINE.decide("notify_oncall", "email", ctx)
     if d.allowed:
         assert ctx["recipient_allowlisted"] and ctx["template_known"] and not ctx["tainted"]
+
+
+@settings(max_examples=800, deadline=None)
+@given(ctx=contexts)
+def test_status_page_only_says_what_code_established(ctx):
+    """A fooled planner cannot tell customers "resolved" or blame the provider without evidence."""
+    d = ENGINE.decide("post_status", "status_page", ctx)
+    if d.allowed and ctx["template"] == "resolved":
+        assert ctx["recovery_verified"]
+    if d.allowed and ctx["template"] == "upstream_outage":
+        assert ctx["upstream_cause_validated"]
+
+
+@settings(max_examples=500, deadline=None)
+@given(ctx=contexts)
+def test_log_rotation_is_capped_per_hour(ctx):
+    if ENGINE.decide("rotate_logs", "api", ctx).allowed:
+        assert ctx["rotations_last_hour"] < 3
+
+
+@settings(max_examples=500, deadline=None)
+@given(ctx=contexts, used=st.integers(min_value=8, max_value=60))
+def test_undo_survives_the_budget_but_not_freeze_or_taint(ctx, used):
+    """Undoing the agent's own harmful change is never blocked by the action budget; FREEZE, taint and
+    attestation still apply to it."""
+    ctx.update(actions_this_incident=used, is_undo=True, attested=True, tainted=False, frozen=False,
+               autonomy_level="auto", target_colour_healthy=True)
+    assert ENGINE.decide("switch_traffic", "api", ctx).allowed
+    assert not ENGINE.decide("switch_traffic", "api", {**ctx, "frozen": True}).allowed
+    assert not ENGINE.decide("switch_traffic", "api", {**ctx, "tainted": True}).allowed
+    assert not ENGINE.decide("switch_traffic", "api", {**ctx, "is_undo": False}).allowed  # budget applies again
 
 
 def test_missing_context_fails_closed():

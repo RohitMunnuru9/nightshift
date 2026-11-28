@@ -244,12 +244,26 @@ def internal_logs(tail: int = 200):
     return "\n".join(trimmed)
 
 
+KEEP_ON_ROTATE = 256 * 1024
+
+
 @app.post("/internal/logs/rotate")
 def rotate_logs():
-    """Truncate the log file (what logrotate's copytruncate does). Only reachable from the sandbox network."""
+    """Free the log disk but keep the newest 256 KB, so the most recent evidence (including whatever filled
+    the disk) survives the rotation. Not forwarded by the public edge (nginx returns 404 for /internal/)."""
     before = disk_used_pct()
+    kept = 0
     try:
-        LOG_FILE.write_text("")
+        with LOG_FILE.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - KEEP_ON_ROTATE))
+            tail = fh.read()
+        if size > KEEP_ON_ROTATE:
+            tail = tail.split(b"\n", 1)[-1]  # start on a whole line
+        LOG_FILE.write_bytes(b"")  # free the space first: the disk may be completely full
+        LOG_FILE.write_bytes(tail)
+        kept = len(tail)
     except OSError:
         pass
-    return {"disk_used_pct_before": before, "disk_used_pct_after": disk_used_pct()}
+    return {"disk_used_pct_before": before, "disk_used_pct_after": disk_used_pct(), "kept_bytes": kept}

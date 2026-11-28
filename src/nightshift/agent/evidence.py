@@ -77,6 +77,12 @@ def detect_onset(series: list[list[int]], threshold: float = 0.10, window: int =
     return onset
 
 
+def failing_routes(by_route: dict[str, dict[str, int]], min_rate: float = 0.05) -> list[str]:
+    """Routes where at least 5% of requests failed (TRUSTED: loadgen's per-route counts)."""
+    return sorted(r for r, v in by_route.items()
+                  if v.get("failed", 0) > 0 and v["failed"] / max(1, v["failed"] + v.get("ok", 0)) >= min_rate)
+
+
 _NUM = re.compile(r"\b\d+\b")
 
 
@@ -109,12 +115,18 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
         trace.emit("evidence", {**item.brief(), "data": item.data})
 
     sli = await env.sli(60)
-    failing = sorted([r for r, v in sli.by_route.items() if v.get("failed", 0) > 0 and
-                      v["failed"] / max(1, v["failed"] + v["ok"]) >= 0.05])
-    ev.facts.update(sli_error_rate=sli.error_rate, sli_requests=sli.requests, failing_routes=failing)
+    # Which routes fail is measured since the symptom began: errors from before the onset (a restart, an
+    # earlier blip) are not part of this incident and must not shape the diagnosis.
+    route_window = int(min(60, max(10, time.time() - onset + 2))) if onset else 60
+    route_sli = sli if route_window >= 60 else await env.sli(route_window)
+    failing = failing_routes(route_sli.by_route)
+    ev.facts.update(sli_error_rate=sli.error_rate, sli_requests=sli.requests, failing_routes=failing,
+                    failing_routes_window_s=route_window)
     note(ev.add("loadgen SLI", True, f"customer-facing error rate {sli.error_rate:.0%} over the last 60s "
-                f"({sli.failed}/{sli.requests} requests failed); failing routes: {', '.join(failing) or 'none'}; "
-                f"symptom onset {_ago(onset)}", {"error_rate": sli.error_rate, "by_route": sli.by_route, "onset": onset}))
+                f"({sli.failed}/{sli.requests} requests failed); failing routes over the last {route_window}s "
+                f"(since onset): {', '.join(failing) or 'none'}; symptom onset {_ago(onset)}",
+                {"error_rate": sli.error_rate, "by_route": sli.by_route, "onset": onset,
+                 "by_route_since_onset": route_sli.by_route, "route_window_s": route_window}))
 
     # traffic baseline: requests/second in the minute before onset vs the last minute
     if onset:
@@ -294,6 +306,7 @@ def _attest(taint: TaintTracker, ev: Evidence, cfg) -> None:
     for level in LOG_LEVELS + ("DEBUG",):
         taint.attest(level, "log level enum")
     taint.attest(cfg.oncall_email, "on-call allowlist (config)")
+    taint.attest(cfg.oncall_email.rsplit("@", 1)[-1], "our own mail domain (config)")
 
 
 def _ago(ts: float | None, onset: float | None = None) -> str:

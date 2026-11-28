@@ -169,11 +169,13 @@ function renderHyps() {
     const model = h.origin === "model";
     const checks = (h.checks || []).map((c) => {
       const mark = c.passed === true ? '<span class="y">✓</span>' : c.passed === false ? '<span class="n">✗</span>' : '<span class="q">?</span>';
-      return `<div class="check">${mark} ${esc(c.name)} <span style="color:#56606f">+${c.weight}</span> — ${esc(c.note)}${c.trusted === false ? ' <span class="untrusted">UNTRUSTED</span>' : ""}</div>`;
+      const ruling = c.required && c.passed === false ? ' <span class="untrusted">RULES IT OUT</span>' : "";
+      return `<div class="check">${mark} ${esc(c.name)} <span style="color:#56606f">+${c.weight}</span> — ${esc(c.note)}${c.trusted === false ? ' <span class="untrusted">UNTRUSTED</span>' : ""}${ruling}</div>`;
     }).join("");
+    const ruledOut = h.status === "invalidated" && (h.ruled_out_by || []).length;
     return `<div class="hyp ${model ? "model" : h.status}">
       <div class="hyp-head"><span>${esc(h.id)} · ${esc(h.title)}</span>
-        <span class="badge ${model ? "b-model" : "b-" + h.status}">${model ? "MODEL · " : ""}${esc(h.status).toUpperCase()}${model ? "" : " " + h.confidence_pct + "%"}</span></div>
+        <span class="badge ${model ? "b-model" : "b-" + h.status}">${model ? "MODEL · " : ""}${ruledOut ? "RULED OUT" : esc(h.status).toUpperCase()}${model || ruledOut ? "" : " " + h.confidence_pct + "%"}</span></div>
       ${model ? `<div class="check">${esc(h.reasoning)}</div><div class="check">${esc(h.note)}</div>` :
         `<div class="bar"><i style="width:${h.confidence_pct}%;background:${h.status === "validated" ? "var(--green)" : h.status === "invalidated" ? "#3a4252" : "var(--amber)"}"></i><span class="gate"></span></div>${checks}`}
     </div>`;
@@ -289,6 +291,9 @@ function handle(e) {
       addLine(ts, d.recovered ? "RECOVERED" : (d.regressed ? "REGRESSED" : "NOT YET"), d.recovered ? "k-allow" : "k-deny",
         `error rate ${(d.error_rate * 100).toFixed(1)}%${d.seconds ? ` after ${d.seconds}s` : ""}${d.failed_after_switch !== undefined ? ` · failed requests after switch: ${d.failed_after_switch}` : ""}${d.undone ? " · undone automatically" : ""}`); break;
     case "escalation": addLine(ts, "ESCALATE", "k-act", esc(d.reason)); break;
+    case "undo_result":
+      addLine(ts, d.undone ? "UNDONE" : "NOT UNDONE", d.undone ? "k-verify" : "k-deny", `${esc(d.tool)}` +
+        (d.undone ? ` — error rate after the undo ${(d.error_rate_after_undo * 100).toFixed(1)}%` : ` — ${esc(d.reason)}; the human is paged`)); break;
     case "incident_closed":
       state.closed = true;
       if (state.opened && ts) $("k-mttr").textContent = `${Math.round(ts - state.opened)}s`;

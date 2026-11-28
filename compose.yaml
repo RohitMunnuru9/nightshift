@@ -1,4 +1,5 @@
-# The sandbox NIGHTSHIFT is on call for. Everything is local; nothing talks to the internet.
+# The sandbox NIGHTSHIFT is on call for. Everything is local; nothing talks to the internet, and every
+# published port is bound to 127.0.0.1, so nothing is reachable from the network either.
 # Start it with `make up` (or `uv run nightshift sandbox reset && docker compose up -d --build --wait`).
 name: nightshift
 
@@ -22,7 +23,7 @@ services:
       POSTGRES_DB: shopfront
     # 40 slots: 3 for superusers, 3 reserved for the monitoring role, 34 for the app.
     command: ["postgres", "-c", "max_connections=40", "-c", "superuser_reserved_connections=3", "-c", "reserved_connections=3"]
-    ports: ["5433:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sandbox/postgres/roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
@@ -37,7 +38,7 @@ services:
   payments:
     <<: *shopfront
     command: ["uvicorn", "payments:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "warning"]
-    ports: ["8092:8000"]
+    ports: ["127.0.0.1:8092:8000"]
 
   api_blue:
     <<: *shopfront
@@ -46,7 +47,7 @@ services:
       <<: *shopfront-env
       COLOR: blue
     tmpfs: ["/var/log/shopfront:size=48m"]
-    ports: ["8083:8000"]
+    ports: ["127.0.0.1:8083:8000"]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -61,7 +62,7 @@ services:
       <<: *shopfront-env
       COLOR: green
     tmpfs: ["/var/log/shopfront:size=48m"]
-    ports: ["8084:8000"]
+    ports: ["127.0.0.1:8084:8000"]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -81,7 +82,7 @@ services:
     volumes:
       - ./sandbox/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./.sandbox-state/nginx:/etc/nginx/conf.d
-    ports: ["8081:80"]
+    ports: ["127.0.0.1:8081:80"]
     depends_on:
       api_blue: { condition: service_healthy }
       api_green: { condition: service_healthy }
@@ -97,13 +98,13 @@ services:
       <<: *shopfront-env
       TARGET: http://nginx
       RPS: "8"
-    ports: ["8090:8000"]
+    ports: ["127.0.0.1:8090:8000"]
     depends_on:
       nginx: { condition: service_healthy }
 
   mailpit:
     image: axllent/mailpit@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e  # pinned: the build we tested
-    ports: ["8025:8025", "1025:1025"]
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
 
   # ---------------------------------------------------------------- the agent (optional: `--profile agent`)
   # Runs NIGHTSHIFT itself in a container, so a judge needs nothing but Docker.
@@ -144,7 +145,7 @@ services:
     profiles: ["ollama"]
     image: ollama/ollama:latest
     volumes: [ollama:/root/.ollama]
-    ports: ["11434:11434"]
+    ports: ["127.0.0.1:11434:11434"]
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 5s

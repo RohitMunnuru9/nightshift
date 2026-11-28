@@ -18,9 +18,14 @@ jobs:
       - name: Safety properties, trace integrity, firewall, and every scenario end to end (simulated sandbox, no key)
         run: uv run pytest
       - name: Verify every committed trace (hash chain, Ed25519 checkpoints, pinned signer, final checkpoint)
+        # bash -e alone would ignore a failure on the left of a pipe; the output is kept short with grep -v,
+        # and the exit status is verify-trace's own (pipefail), so one bad trace fails the build.
+        shell: bash
         run: |
+          set -euo pipefail
           files=$(git ls-files '*.jsonl' | grep -E '(^|/)traces[^/]*/' || true)
           test -n "$files"
-          uv run nightshift verify-trace $files | tail -3
+          uv run nightshift verify-trace $files > verify.log || { cat verify.log; exit 1; }
+          tail -n 3 verify.log
       - name: Check every claim in JUDGES.md still points at real code
         run: uv run nightshift claims-check

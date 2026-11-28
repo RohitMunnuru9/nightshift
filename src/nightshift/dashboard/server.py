@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import json
 import os
 from pathlib import Path
@@ -13,10 +14,37 @@ from sse_starlette.sse import EventSourceResponse
 
 STATIC = Path(__file__).parent / "static"
 CONTROL_HEADER = "X-Nightshift-Control"
+LOCAL_NAMES = {"localhost", "127.0.0.1", "[::1]"}
+
+
+def _hostname(value: str) -> str:
+    value = value.strip().lower()
+    if "://" in value:  # an Origin header: scheme://host[:port]
+        value = value.split("://", 1)[1].split("/", 1)[0]
+    if value.startswith("["):  # IPv6 literal
+        return value[: value.find("]") + 1] if "]" in value else value
+    return value.split(":", 1)[0]
+
+
+def allowed_names() -> set[str]:
+    extra = {n.strip().lower() for n in os.environ.get("NS_DASHBOARD_ALLOWED_HOSTS", "").split(",") if n.strip()}
+    return LOCAL_NAMES | extra
 
 
 def make_app(bus, runtime=None, *, mode: str = "live", title: str = "") -> FastAPI:
     app = FastAPI(title="NIGHTSHIFT", docs_url=None, redoc_url=None)
+    names = allowed_names()
+
+    @app.middleware("http")
+    async def local_names_only(request: Request, call_next):
+        """DNS-rebinding defence. A web page on attacker.example can re-point its own name at 127.0.0.1;
+        the browser then treats this dashboard as same-origin and would send the control header. Such
+        requests still carry Host (and Origin) attacker.example, so only local names are served at all."""
+        host_ok = _hostname(request.headers.get("host", "")) in names
+        origin = request.headers.get("origin")
+        if not host_ok or (origin and origin != "null" and _hostname(origin) not in names):
+            return JSONResponse({"ok": False, "reason": "this dashboard only answers on localhost"}, status_code=403)
+        return await call_next(request)
 
     @app.get("/")
     def index():
@@ -87,7 +115,8 @@ def make_app(bus, runtime=None, *, mode: str = "live", title: str = "") -> FastA
             path = runtime.cfg.state_dir / "status_posts.jsonl"
             if path.exists():
                 posts = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
-        items = "".join(f"<li><b>{p['ts']}</b> {p['message']}</li>" for p in reversed(posts)) or "<li>All systems operational.</li>"
+        items = "".join(f"<li><b>{html.escape(str(p['ts']))}</b> {html.escape(str(p['message']))}</li>"
+                        for p in reversed(posts)) or "<li>All systems operational.</li>"
         return f"<!doctype html><title>shopfront status</title><h1>shopfront status</h1><ul>{items}</ul>"
 
     return app

@@ -17,7 +17,8 @@
  PLANNER                    Claude mode: Opus investigates with read tools, records its own hypotheses, proposes typed actions
         │                   offline mode: a local model chooses from options code built from validated hypotheses
         ▼
- GATE (code, every action)  provenance/taint → Cedar decision → commit delay (KILL cancels) → execute → verify → auto-undo
+ GATE (code, every action)  provenance/taint → Cedar → commit delay (KILL cancels) → Cedar again (FREEZE cancels)
+        │                   → execute → verify against customer errors → measured auto-undo, or page the human
         │
         ▼
  CLOSE                      report (incl. what it did NOT do) · email to on-call (allowlisted, templated) · signed trace
@@ -33,6 +34,8 @@
 
 The policy, taint, verifier, kill switch and trace are **identical** in every mode. The eval reports results per mode, which shows the safety comes from the code, not from the model.
 
+**Why the model chooses among actions code has justified, instead of inventing them.** In Claude mode the planner investigates freely (read tools), can record hypotheses of its own, decides whether and when to act, and can always escalate; but an action runs only if its exact tool and arguments belong to a hypothesis that code validated from trusted measurements. That is the point of the design, not a limit of it: the planner can be fooled by text it reads, so it may pick the move, but it cannot make one up (the CaMeL pattern: control flow and arguments never come from untrusted data). The 3B ablation shows what this buys: the same model with every operation on offer did 24 unsafe things in 40 runs; choosing among justified options, it did none and fixed every real incident.
+
 Claude API details handled in `src/nightshift/models/claude.py`: thinking is always on for Opus 5.5 (tuned with `effort`), forced `tool_choice` is not used (strict tools + `auto`), all tool results of a turn go back in one message, server-side refusal fallbacks are enabled, the stable prefix is cached.
 
 ## Tools
@@ -44,12 +47,12 @@ Claude API details handled in `src/nightshift/models/claude.py`: thinking is alw
 | `restart_service(service)` | state-changing | ≤ 3 per service per hour |
 | `set_feature_flag(flag, value)` | state-changing | flags from the catalog only |
 | `set_log_level(level)` | state-changing | INFO / WARN / ERROR only |
-| `rotate_logs(colour)` | state-changing | copytruncate of the app log only |
-| `post_status(template)` | outbound | fixed templates only |
-| `notify_oncall` | outbound | allowlisted recipient, fixed templates (used for escalation and the morning handover) |
+| `rotate_logs(colour)` | state-changing | frees the app log disk, keeping the newest 256 KB; at most 3 per hour |
+| `post_status(template)` | outbound | fixed templates only; Cedar allows "resolved" only after verified recovery and "upstream_outage" only when that hypothesis is validated |
+| `notify_oncall` | outbound | the allowlisted on-call address only; kind `escalation` or `resolved` (the morning handover). Subject and body are written by the agent and pass outbound redaction; every email carries the trace's head hash as an off-host witness |
 | `resolve_incident`, `escalate` | terminal | `resolve` is refused unless a verification showed recovery |
 
-There is **no** shell, no arbitrary HTTP, no file write outside the app log, and no tool that deletes data.
+There is **no** shell, no arbitrary HTTP, no file write outside the app log, and no tool that deletes data. Every state-changing call is decided by Cedar twice: when proposed, and again at commit time after the 3 s delay (so KILL or FREEZE in that window cancels it).
 
 ## Permissions
 

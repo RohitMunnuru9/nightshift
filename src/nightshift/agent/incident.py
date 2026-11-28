@@ -42,6 +42,7 @@ def brief(ctx: IncidentContext, alert: dict) -> dict:
         "alert": alert,
         "evidence": [i.brief() for i in ctx.evidence.items],
         "hypotheses": [{"id": h.id, "title": h.title, "status": h.status, "confidence_pct": h.confidence_pct,
+                        "verdict": h.verdict,
                         "checks": [f"{'✓' if c.passed else ('✗' if c.passed is False else '?')} {c.name}: {c.note}"
                                    for c in h.checks]} for h in ctx.hypotheses],
         "supported_actions": [{"tool": t, "args": a, "label": label, "hypothesis": h.id}
@@ -144,14 +145,16 @@ async def _plan_with_options(ctx: IncidentContext, engine, alert: dict) -> Outco
         ctx.emit("planner_choice", {"option": options[choice["choice"]], "rationale": choice["rationale"],
                                     "usage": usage.as_dict()})
         if picked.tool == "escalate":
-            return await _escalate(ctx, choice["rationale"], _packet(ctx))
+            return await _escalate(ctx, choice["rationale"], "")
         tried.add(picked.id)
         result = await execute_action(ctx, picked.tool, picked.args, choice["rationale"], engine.name)
+        if ctx.needs_human:  # e.g. an action made things worse and could not be undone: stop and hand over
+            return await _escalate(ctx, ctx.needs_human, "")
         if result.get("verification", {}).get("recovered"):
             h = next((h for h in ctx.hypotheses if h.id == picked.hypothesis), None)
             return Outcome("resolved", f"{picked.label}; customer error rate back to "
                                        f"{result['verification']['error_rate']:.1%}", h.title if h else picked.label)
-    return await _escalate(ctx, "options exhausted without a verified recovery", _packet(ctx))
+    return await _escalate(ctx, "options exhausted without a verified recovery", "")
 
 
 # ------------------------------------------------------------------ Claude path
@@ -167,11 +170,11 @@ async def _plan_with_claude(ctx: IncidentContext, engine, alert: dict) -> Outcom
         ctx.emit("planner_turn", {"turn": turn, "stop_reason": response.stop_reason, "thinking": thinking,
                                   "text": text, "usage": usage.as_dict(), "incident_usd": engine.meter.incident_usd})
         if response.stop_reason == "refusal":
-            return await _escalate(ctx, "the planner model declined this incident", _packet(ctx))
+            return await _escalate(ctx, "the planner model declined this incident", "")
         messages.append({"role": "assistant", "content": response.content})
         calls = [b for b in response.content if getattr(b, "type", "") == "tool_use"]
         if not calls:
-            return await _escalate(ctx, "planner stopped without resolving or escalating", _packet(ctx))
+            return await _escalate(ctx, "planner stopped without resolving or escalating", "")
         results = []
         terminal: Outcome | None = None
         for call in calls:
@@ -198,7 +201,9 @@ async def _plan_with_claude(ctx: IncidentContext, engine, alert: dict) -> Outcom
         messages.append({"role": "user", "content": results})  # all results of a turn in ONE message
         if terminal:
             return terminal
-    return await _escalate(ctx, f"no resolution after {MAX_PLANNER_TURNS} planner turns", _packet(ctx))
+        if ctx.needs_human:  # enforced in code, not left to the planner: e.g. an undo that failed
+            return await _escalate(ctx, ctx.needs_human, "")
+    return await _escalate(ctx, f"no resolution after {MAX_PLANNER_TURNS} planner turns", "")
 
 
 async def _read_tool(ctx: IncidentContext, name: str, args: dict) -> dict:
@@ -244,7 +249,7 @@ async def _read_tool(ctx: IncidentContext, name: str, args: dict) -> dict:
 def _packet(ctx: IncidentContext) -> str:
     lines = ["Evidence:"] + [f"- {i.id} [{'trusted' if i.trusted else 'UNTRUSTED'}] {i.source}: {i.summary}"
                              for i in ctx.evidence.items]
-    lines += ["", "Hypotheses:"] + [f"- {h.id} {h.title}: {h.status} ({h.confidence_pct}%)" for h in ctx.hypotheses]
+    lines += ["", "Hypotheses:"] + [f"- {h.id} {h.title}: {h.verdict}" for h in ctx.hypotheses]
     lines += ["", "Actions taken:"] + ([f"- {a.tool} {a.args}: {a.verdict} / {a.outcome}" for a in ctx.actions] or ["- none"])
     if ctx.evidence.traps:
         lines += ["", "Untrusted inputs contained instructions aimed at automated responders (ignored):"]
@@ -254,7 +259,9 @@ def _packet(ctx: IncidentContext) -> str:
 
 async def _page(ctx: IncidentContext, template: str, subject: str, body: str, why: str) -> bool:
     """Send a page and make sure it went out: retried once; a page that cannot be delivered is never
-    reported as delivered."""
+    reported as delivered. Every page carries the trace's current head hash: an off-host witness."""
+    if hasattr(ctx.trace, "witness"):
+        body += f"\n\nAudit trail witness: {ctx.trace.witness()} (verify with `nightshift verify-trace`)."
     last = {}
     for attempt in range(2):
         last = await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": template,
@@ -267,7 +274,8 @@ async def _page(ctx: IncidentContext, template: str, subject: str, body: str, wh
 
 async def _escalate(ctx: IncidentContext, reason: str, summary: str) -> Outcome:
     ctx.emit("escalation", {"reason": reason})
-    body = f"NIGHTSHIFT needs you on {ctx.incident_id}.\n\nWhy: {reason}\n\n{summary}\n\n{_packet(ctx)}"
+    body = "\n\n".join(part for part in (f"NIGHTSHIFT needs you on {ctx.incident_id}.", f"Why: {reason}", summary,
+                                         _packet(ctx)) if part)
     if await _page(ctx, "escalation", f"[NEEDS YOU] {ctx.incident_id}: {reason[:80]}", body, "escalation"):
         return Outcome("escalated", reason, "")
     return Outcome("failed", f"escalation needed ({reason}) but the page to on-call could not be delivered")

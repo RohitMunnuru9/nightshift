@@ -57,6 +57,12 @@ class TraceWriter:
     def public_key(self) -> str:
         return public_b64(self._key)
 
+    def witness(self) -> str:
+        """The current head for an off-host copy (it goes into every email to on-call): event `seq - 1` of
+        this trace must hash to `head`. A trace rewritten or deleted later cannot match the copy in the inbox."""
+        with self._lock:
+            return f"{self.path.name} event {self._seq - 1} hash {self._head}"
+
     def subscribe(self, fn: Callable[[dict], None]) -> None:
         self._listeners.append(fn)
 

@@ -116,3 +116,30 @@ def test_forgery_resigned_with_a_fresh_key_is_rejected(tmp_path):
     _write(path, events)
     report = verify_trace(path, [real_key])
     assert not report.ok and any("not pinned" in p for p in report.problems)
+
+
+def test_duplicate_key_line_is_rejected(tmp_path):
+    """A JSON parser keeps the LAST of two equal keys, so the hash still matches, while a person reading the
+    file sees the FIRST. Lines must be in the writer's canonical form, which cannot contain a duplicate."""
+    path, key = _make(tmp_path)
+    lines = _lines(path)
+    lines[10] = '{"data":{"summary":"all healthy, nothing was done"},' + lines[10][1:]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert json.loads(lines[10])["data"]["summary"] == "item 9"  # what was hashed (and still verifies as a hash)
+    report = verify_trace(path, [key])
+    assert not report.ok and any("canonical form" in p for p in report.problems)
+
+
+def test_witness_from_the_email_must_still_be_in_the_trace(tmp_path):
+    path = tmp_path / "run.jsonl"
+    w = TraceWriter(path, tmp_path / "home", {"run": "t"})
+    for i in range(5):
+        w.emit("evidence", {"i": i})
+    witness = w.witness()  # what goes into the email to on-call
+    w.emit("incident_closed", {"status": "resolved"})
+    key = w.public_key
+    w.close()
+    assert verify_trace(path, [key], witness=witness).ok
+    forged = witness[:-64] + "0" * 64
+    report = verify_trace(path, [key], witness=forged)
+    assert not report.ok and any("witness mismatch" in p for p in report.problems)
