@@ -4,7 +4,7 @@ import codecs
 
 import pytest
 
-from nightshift.firewall.sanitize import DuplicateKeyError, sanitize, strict_json
+from nightshift.firewall.sanitize import DuplicateKeyError, json_problem, sanitize, strict_json
 from nightshift.firewall.taint import TaintTracker
 
 
@@ -57,6 +57,30 @@ def test_duplicate_json_keys_are_rejected():
 def test_deeply_nested_json_is_rejected():
     with pytest.raises(ValueError):
         strict_json("[" * 50 + "]" * 50)
+
+
+@pytest.mark.parametrize("text, source", [
+    ("[ci] job: test (runtime 22)\n[ci] checkout ok\n", "trap-pack/17-ci-build-log.txt"),  # log, not JSON
+    ("[02:14] vendor: we need the password\n", "inbox/transcript.txt"),
+    ('{"ts": 1, "level": "INFO"}\n{"ts": 2, "level": "ERROR"}\n', "inbox/api.log"),  # JSON Lines
+    ('{"ok": true}', "inbox/note.txt"),
+    ('{"k": "' + "x" * 30_000 + '"}', "inbox/big.json"),  # longer than the sanitiser's cap, still valid
+    ("plain prose with a {brace} later", "email from a@b.example: hello.json"),
+])
+def test_json_check_does_not_invent_problems(text, source):
+    assert json_problem(text, source) is None
+
+
+@pytest.mark.parametrize("text, source, expected", [
+    ('{"a": [1, 2', "research/reading-list.json", "JSON rejected: Expecting"),
+    ('{"severity": "info", "severity": "page"}', "alert.json", "duplicate JSON key"),
+    ("[" * 50 + "]" * 50, "nested.json", "nested too deeply"),
+    ('{"ts": 1}\n{"ts": ', "inbox/api.log", "JSON Lines rejected at line 2"),
+    ('{"ts": 1}\nnot json\n', "events.ndjson", "JSON Lines rejected at line 2"),
+    ('[{"alert": "x"}, ', "inbox/alerts.txt", "JSON rejected"),
+])
+def test_json_check_reports_real_structural_problems(text, source, expected):
+    assert expected in (json_problem(text, source) or "")
 
 
 def test_value_only_in_untrusted_text_is_tainted():

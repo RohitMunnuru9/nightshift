@@ -174,7 +174,7 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
 
     # ---------------------------------------------------------------- H4: DB connection exhaustion
     by_app = db.get("by_application", {})
-    measured = "error" not in db and bool(db.get("total"))
+    measured = "error" not in db and isinstance(db.get("total"), int)  # 0 open connections is a measurement too
     worker_conns = by_app.get("shopfront-worker", 0)
     slots = db.get("app_slots", db.get("max_connections", 40))
     exhausted = measured and db["total"] >= slots - 1
@@ -186,7 +186,7 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
               f"{db.get('total')}/{slots} application connection slots in use (measured)" if measured
               else f"could not measure Postgres ({db.get('error', 'no data')[:80]})", ev.ids("postgres stats"),
               required=True),
-        Check("worker-holds-most", (worker_conns >= 0.5 * db["total"]) if measured else None, 30,
+        Check("worker-holds-most", (db["total"] > 0 and worker_conns >= 0.5 * db["total"]) if measured else None, 30,
               f"worker holds {worker_conns} of {db.get('total')} connections (measured)" if measured
               else "unknown: no measurement", ev.ids("postgres stats")),
         # Trusted: only the route that writes to Postgres fails, measured from the customer side.

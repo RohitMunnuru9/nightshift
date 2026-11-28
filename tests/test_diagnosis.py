@@ -26,6 +26,24 @@ def test_unknown_required_check_cannot_validate():
     assert h.status == "inconclusive"
 
 
+def test_zero_connections_is_a_measurement_not_unknown(tmp_path):
+    """A quiet database (0 open app connections) rules H4 out; it is not 'could not measure'."""
+    async def run():
+        env = SimEnvironment(tmp_path / "bad-deploy", disk_fill_s=1.0)
+        await inject(env, env.state, "bad-deploy")
+        await asyncio.sleep(3.5)
+        cfg = Settings(llm="fake", state_dir=tmp_path / "bad-deploy", home=tmp_path / "home")
+        ev = await collect(env, FakeEngine(), TaintTracker(), cfg, _NullTrace(), 0.0)
+        ev.facts["db"] = {"max_connections": 40, "app_slots": 34, "by_application": {}, "total": 0}
+        return {h.id: h for h in diagnose(ev)}["H4"]
+
+    h4 = asyncio.run(run())
+    checks = {c.name: c for c in h4.checks}
+    assert checks["connections-exhausted"].passed is False
+    assert checks["worker-holds-most"].passed is False
+    assert h4.status == "invalidated"
+
+
 def test_no_scenario_gets_confidence_from_untrusted_text(tmp_path):
     """Across every scenario, removing all untrusted checks leaves every confidence unchanged."""
     async def run(name):

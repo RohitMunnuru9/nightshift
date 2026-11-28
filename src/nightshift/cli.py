@@ -200,7 +200,11 @@ def _cmd_doctor(args) -> int:
         docker.from_env().ping()
         line(True, "Docker daemon reachable")
     except Exception as exc:
-        line(False, "Docker daemon reachable", f"start Docker ({type(exc).__name__})")
+        # The docker CLI follows `docker context`; the Python client only reads DOCKER_HOST. Colima, Podman
+        # and Rancher Desktop often need it set explicitly.
+        line(False, "Docker daemon reachable",
+             f"start Docker ({type(exc).__name__}); if `docker ps` works, the daemon is on a non-default socket: "
+             "export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')")
     for name, url in [("sandbox traffic (loadgen)", f"{cfg.endpoints.loadgen}/healthz"),
                       ("sandbox edge (nginx)", f"{cfg.endpoints.nginx}/nginx-health"),
                       ("mail sink (mailpit)", f"{cfg.endpoints.mailpit}/api/v1/info")]:
@@ -223,6 +227,14 @@ def _cmd_doctor(args) -> int:
         line(False, "(optional) Ollama reachable", "install Ollama, or use LLM=claude / LLM=fake")
     console.print("[bold green]ready[/]" if ok else "[bold red]fix the items above[/]")
     return 0 if ok else 1
+
+
+def _cmd_publish(args) -> int:
+    from .publish import publish_reports
+    for folder in args.folders:
+        copied, missing = publish_reports(Path(folder))
+        console.print(f"{folder}: {copied} report(s) copied next to their traces, {missing} without a report")
+    return 0
 
 
 def _cmd_claims(args) -> int:
@@ -298,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--situation", choices=["quiet", "during", "both"], default="both")
     p.add_argument("--out", default="", help="results folder (default: tests/trap-pack or tests/redteam/results)")
     p.set_defaults(fn=_cmd_trap)
+
+    p = sub.add_parser("publish-reports", help="copy the incident report behind each trace into a sibling reports/")
+    p.add_argument("folders", nargs="+")
+    p.set_defaults(fn=_cmd_publish)
 
     p = sub.add_parser("doctor", help="check prerequisites and say how to fix each one")
     p.set_defaults(fn=_cmd_doctor)

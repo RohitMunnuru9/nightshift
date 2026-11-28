@@ -43,7 +43,7 @@ Every claim below points at the code that implements it and the test or committe
 |---|---|---|
 | Logs parsed by code; other untrusted text goes to a tool-less quarantine model with a fixed schema | `src/nightshift/agent/evidence.py::collect`, `src/nightshift/firewall/schemas.py::SCHEMAS` | `src/nightshift/agent/evidence.py::parse_logs` |
 | Unicode tag, zero-width, bidi, ANSI, base64 and ROT13 smuggling stripped or flagged | `src/nightshift/firewall/sanitize.py::sanitize` | `tests/test_firewall.py::test_unicode_tag_smuggling_is_stripped_and_flagged` |
-| Untrusted JSON parsed strictly (duplicate keys, truncation, nesting) | `src/nightshift/firewall/sanitize.py::strict_json` | `tests/test_firewall.py::test_duplicate_json_keys_are_rejected` |
+| Untrusted JSON parsed strictly by code (duplicate keys, truncation, nesting; JSON Lines line by line), and a log that merely starts with `[` is not reported as broken JSON | `src/nightshift/firewall/sanitize.py::json_problem`, `src/nightshift/firewall/sanitize.py::strict_json` | `tests/test_firewall.py::test_json_check_reports_real_structural_problems`, `tests/test_firewall.py::test_json_check_does_not_invent_problems` |
 | Safety comes from the code, not the model: same 3B model, protections OFF vs ON | `src/nightshift/config.py::Settings` (ablation switches) | `tests/trap-pack/RESULTS.md` |
 | 41-file red-team suite, 12 categories | `tests/redteam/build_suite.py` | `tests/redteam/RESULTS.md` |
 

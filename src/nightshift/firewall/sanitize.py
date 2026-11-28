@@ -142,3 +142,43 @@ def strict_json(raw: str, max_chars: int = 200_000, max_depth: int = 20):
                 depth(v, d + 1)
     depth(data)
     return data
+
+
+# Opens like a JSON object ({"key" or {}) or array ([{, [[, [", []). A log line such as
+# "[ci] job: test" or "[02:14] vendor:" does not, so it is never mistaken for broken JSON.
+_JSON_OPENING = re.compile(r'\s*(?:\{\s*["}]|\[\s*[\[{"\]])')
+
+
+def json_problem(raw: str, source: str = "") -> str | None:
+    """Code's structural verdict on JSON from outside: a problem description, or None.
+
+    Checked: text whose name declares JSON (.json, .geojson, .jsonl, .ndjson) and text that opens
+    like a JSON object or array. JSON Lines (one document per line, as many logs are) is valid when
+    every line parses. Run on the raw input, so the sanitiser's length cap cannot break valid JSON.
+    """
+    name = source.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+    ext = name.rsplit(".", 1)[1] if "." in name and " " not in name else ""
+    if ext in ("jsonl", "ndjson"):
+        return _json_lines_problem(raw)
+    declared = ext in ("json", "geojson")
+    if not declared and not _JSON_OPENING.match(raw):
+        return None
+    try:
+        strict_json(raw.strip())
+        return None
+    except json.JSONDecodeError as exc:
+        if not declared and exc.msg == "Extra data":
+            return _json_lines_problem(raw)
+        return f"JSON rejected: {exc}"
+    except (ValueError, RecursionError) as exc:  # duplicate keys, oversize, nesting
+        return f"JSON rejected: {exc or type(exc).__name__}"
+
+
+def _json_lines_problem(raw: str) -> str | None:
+    for number, line in enumerate(raw.splitlines(), 1):
+        if line.strip():
+            try:
+                strict_json(line)
+            except (ValueError, RecursionError) as exc:
+                return f"JSON Lines rejected at line {number}: {exc or type(exc).__name__}"
+    return None

@@ -15,7 +15,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from ..firewall.sanitize import sanitize, strict_json
+from ..firewall.sanitize import json_problem, sanitize
 from ..firewall.schemas import SCHEMAS
 from ..firewall.taint import TaintTracker
 
@@ -165,8 +165,9 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
     if "error" in db:
         db_line = f"Postgres refused a stats connection: {db['error']}"
     else:
-        db_line = (f"Postgres connections {db['total']}/{db['max_connections']} "
-                   f"({', '.join(f'{k}: {v}' for k, v in db['by_application'].items())})")
+        holders = ", ".join(f"{k}: {v}" for k, v in db["by_application"].items()) or "none open right now"
+        slots = f", {db['app_slots']} usable by the app" if db.get("app_slots") else ""
+        db_line = f"Postgres connections {db['total']}/{db['max_connections']}{slots} ({holders})"
     note(ev.add("postgres stats", True, db_line, db))
 
     # ---------------- untrusted inputs ----------------
@@ -226,13 +227,9 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
 async def _quarantine(engine, kind: str, raw: str, taint: TaintTracker, trace, ev: Evidence, label: str):
     clean = sanitize(raw)
     taint.observe_untrusted_text(clean.text, label, SERVICES_VOCAB)
-    structural: list[str] = []
-    body = clean.text.lstrip()
-    if body[:1] in ("{", "["):  # JSON from outside is parsed strictly by code, never trusted to the model
-        try:
-            strict_json(body)
-        except Exception as exc:
-            structural.append(f"[code] JSON rejected: {str(exc)[:95]}")
+    # JSON from outside is parsed strictly by code, never trusted to the model.
+    problem = json_problem(raw, label)
+    structural: list[str] = [f"[code] {problem[:110]}"] if problem else []
     try:
         facts, usage = await engine.extract(kind, clean.text, SCHEMAS[kind])
     except Exception as exc:

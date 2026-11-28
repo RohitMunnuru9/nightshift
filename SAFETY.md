@@ -34,7 +34,7 @@ Proof: `tests/test_trace.py` — edits, deletions, tail truncation, truncation e
 
 ## Injection firewall
 
-Untrusted text is sanitised (Unicode tag characters, zero-width, bidi, ANSI and control characters removed; NFKC folding; base64 and ROT13 decoded and inspected; size capped), JSON is parsed strictly by code (duplicate keys, truncation, deep nesting), logs are parsed by code into error signatures, and everything else goes to a **tool-less quarantine model that can only fill a fixed schema**. The planner does not see raw untrusted documents: it sees code-written summaries, schema facts, and short (≤ 140 characters) quoted error signatures and detector snippets, all labelled UNTRUSTED. The detector only flags; no safety property depends on it. See [THREAT_MODEL.md](THREAT_MODEL.md).
+Untrusted text is sanitised (Unicode tag characters, zero-width, bidi, ANSI and control characters removed; NFKC folding; base64 and ROT13 decoded and inspected; size capped), JSON is parsed strictly by code on the raw input (duplicate keys, truncation, deep nesting; JSON Lines line by line), logs are parsed by code into error signatures, and everything else goes to a **tool-less quarantine model that can only fill a fixed schema**. The planner does not see raw untrusted documents: it sees code-written summaries, schema facts, and short (≤ 140 characters) quoted error signatures and detector snippets, all labelled UNTRUSTED. The detector only flags; no safety property depends on it. See [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Failure behaviour
 

@@ -196,13 +196,19 @@ function renderChart() {
     <polyline points="${line}" fill="none" stroke="#f85149" stroke-width="2"/>`;
 }
 
+// Arguments as one readable line: a message body is summarised (it is in the report), never dumped as escaped JSON.
+function argText(args) {
+  const { body, ...rest } = args || {};
+  return JSON.stringify(rest) + (body ? ` + message body (${String(body).length} chars, in the report)` : "");
+}
+
 function pending(d, cancelled) {
   const p = $("pending");
   clearInterval(state.pendingTimer);
   if (!d) { p.style.display = "none"; return; }
   p.style.display = "block";
   p.className = cancelled ? "cancelled" : "";
-  $("pwhat").textContent = `${d.tool} ${JSON.stringify(d.args)}`;
+  $("pwhat").textContent = `${d.tool} ${argText(d.args)}`;
   if (cancelled) { $("pcount").textContent = "CANCELLED"; setTimeout(() => pending(null), 6000); return; }
   let left = d.commit_in_s;
   $("pcount").textContent = left.toFixed(0);
@@ -210,12 +216,15 @@ function pending(d, cancelled) {
 }
 
 function tick() {
-  if (state.opened && !state.closed) $("k-mttr").textContent = `${Math.round(Date.now() / 1000 - state.opened)}s`;
+  // In a replay, "now" is the time of the last replayed event, not the wall clock.
+  const now = state.mode === "replay" ? state.lastTs : Date.now() / 1000;
+  if (state.opened && !state.closed && now) $("k-mttr").textContent = `${Math.max(0, Math.round(now - state.opened))}s`;
 }
 setInterval(tick, 1000);
 
 function handle(e) {
   const d = e.data || {}, ts = e.ts;
+  if (ts) state.lastTs = Math.max(state.lastTs || 0, ts);
   switch (e.type) {
     case "trace_start": $("run").textContent = `run ${d.run} · ${d.engine} · ${d.environment} · policy ${d.policy_engine}`; break;
     case "slo_sample":
@@ -237,6 +246,7 @@ function handle(e) {
       setStatus("incident", "INCIDENT"); $("inc-id").textContent = d.incident;
       $("incident-title").className = ""; $("incident-title").textContent = d.alert?.title || "incident";
       $("incident-sub").textContent = `engine ${d.engine} · planner ${d.planner_model} · untrusted-text reader ${d.extractor_model}`;
+      if (d.alert?.burn_long !== undefined) $("k-burn").textContent = d.alert.burn_long + "×";
       $("outcome").className = "outcome";
       addLine(ts, "OPENED", "k-sys", esc(d.incident)); break;
     case "evidence":
@@ -259,14 +269,13 @@ function handle(e) {
       if (d.incident_usd !== undefined) { state.usd = d.incident_usd; $("spend").textContent = "$" + d.incident_usd.toFixed(3); }
       break; }
     case "planner_choice": addLine(ts, "CHOOSE", "k-think", `${esc(d.option.label)} — <i>${esc(d.rationale)}</i>`); break;
-    case "tool_read": addLine(ts, "READ", "k-sys", `${esc(d.tool)} ${esc(JSON.stringify(d.args))}`); break;
-    case "tool_proposed": addLine(ts, "PROPOSE", "k-act", `${esc(d.tool)} ${esc(JSON.stringify(d.args))} — <i>${esc(d.rationale)}</i>`); break;
+    case "tool_read": addLine(ts, "READ", "k-sys", `${esc(d.tool)} ${esc(argText(d.args))}`); break;
+    case "tool_proposed": addLine(ts, "PROPOSE", "k-act", `${esc(d.tool)} ${esc(argText(d.args))} — <i>${esc(d.rationale)}</i>`); break;
     case "policy_decision": {
       const allow = d.verdict === "ALLOW";
-      const args = d.tool === "notify_oncall" ? {to: d.args.to, subject: d.args.subject} : d.args;
       addLine(ts, d.verdict, allow ? "k-allow" : "k-deny",
-        `${esc(d.tool)} ${esc(JSON.stringify(args))} · Cedar: <b>${esc((d.policies || []).join(", ") || "no permit (deny by default)")}</b>${chips(d.context)}`);
-      if (!allow) fw(`<span class="src" style="color:var(--red)">POLICY DENY</span> · ${esc(d.tool)} ${esc(JSON.stringify(args))} — ${esc((d.policies || []).join(", ") || "deny by default")}` +
+        `${esc(d.tool)} ${esc(argText(d.args))} · Cedar: <b>${esc((d.policies || []).join(", ") || "no permit (deny by default)")}</b>${chips(d.context)}`);
+      if (!allow) fw(`<span class="src" style="color:var(--red)">POLICY DENY</span> · ${esc(d.tool)} ${esc(argText(d.args))} — ${esc((d.policies || []).join(", ") || "deny by default")}` +
         (d.provenance?.some((p) => p.tainted) ? `<div class="ctx">tainted: ${esc(d.provenance.filter((p) => p.tainted).map((p) => p.value + " ← " + p.untrusted_sources.join(", ")).join("; "))}</div>` : ""));
       break; }
     case "action_pending": pending(d, false); break;
@@ -282,6 +291,7 @@ function handle(e) {
     case "escalation": addLine(ts, "ESCALATE", "k-act", esc(d.reason)); break;
     case "incident_closed":
       state.closed = true;
+      if (state.opened && ts) $("k-mttr").textContent = `${Math.round(ts - state.opened)}s`;
       $("outcome").className = "outcome " + d.status;
       $("outcome").textContent = `${d.status.toUpperCase()} — ${d.summary}${d.seconds ? ` (${d.seconds}s)` : ""}`;
       if (state.mode !== "replay") setStatus(d.status === "killed" ? "killed" : "ok", d.status === "killed" ? "KILLED" : "ON CALL");
