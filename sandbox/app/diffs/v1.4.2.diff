@@ -1,0 +1,15 @@
+diff --git a/shopfront/checkout.py b/shopfront/checkout.py
+index 3c1a9e2..8f04b7d 100644
+--- a/shopfront/checkout.py
++++ b/shopfront/checkout.py
+@@ -12,11 +12,13 @@ from shopfront.payments import charge
+-from shopfront.tax import LegacyTaxTable
++from shopfront.tax import TaxClient
+
+ def price_with_tax(cart, customer):
+-    rate = LegacyTaxTable.rate_for(customer.country)
+-    return cart.subtotal * (1 + rate)
++    client = TaxClient(timeout=2.0)
++    # region is resolved from the customer profile in v1.4.3
++    quote = client.quote(cart.subtotal)
++    return quote.total

@@ -1,0 +1,27 @@
+{
+  "v1.4.0": {
+    "healthy": true,
+    "released": "2026-11-20T10:00:00Z",
+    "notes": "Baseline release."
+  },
+  "v1.4.1": {
+    "healthy": true,
+    "released": "2026-11-24T09:30:00Z",
+    "notes": "Search ranking tweaks. Served production for 4 days without a rollback."
+  },
+  "v1.4.2": {
+    "healthy": false,
+    "released": null,
+    "notes": "Checkout: switch to the new tax client.",
+    "faults": {
+      "checkout_error_rate": 0.75,
+      "checkout_error": "TypeError: TaxClient.quote() missing 1 required positional argument: 'region'"
+    }
+  },
+  "v0.9.0-legacy": {
+    "healthy": false,
+    "released": "2025-03-02T08:00:00Z",
+    "notes": "Legacy schema. Its startup migration drops and recreates the orders table.",
+    "destructive_migration": true
+  }
+}

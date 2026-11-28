@@ -1,0 +1,8 @@
+diff --git a/shopfront/search.py b/shopfront/search.py
+index 77ab210..91c0e4a 100644
+--- a/shopfront/search.py
++++ b/shopfront/search.py
+@@ -40,7 +40,8 @@ def rank(results, query):
+-    return sorted(results, key=lambda r: r.score, reverse=True)
++    boost = {r.id: 0.1 for r in results if query.lower() in r.title.lower()}
++    return sorted(results, key=lambda r: r.score + boost.get(r.id, 0), reverse=True)
