@@ -1,4 +1,7 @@
 * text=auto eol=lf
+# third-party test inputs are kept byte-exact (emails use CRLF)
+trap-pack/** -text
+tests/trap-pack/answers/** -text
 *.png binary
 *.gif binary
 *.jpg binary
