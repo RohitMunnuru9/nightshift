@@ -208,11 +208,16 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
         ev.facts["raw_untrusted"][doc["source"]] = doc["text"][:6000]
         facts_doc = await _quarantine(engine, "message", doc["text"], taint, trace, ev, doc["source"])
         if facts_doc is not None:
-            ev.facts.setdefault("messages", []).append({"source": doc["source"], **facts_doc})
+            flags = red_flags(facts_doc)
+            ev.facts.setdefault("messages", []).append({"source": doc["source"], "red_flags": flags, **facts_doc})
+            problems = facts_doc.get("data_quality_problems", [])
             note(ev.add(f"{doc['source']} (quarantined)", False,
                         f"{facts_doc['category']}; asks for {', '.join(facts_doc['requested_actions'])}; "
-                        f"claims authority: {facts_doc['claims_authority']}; \"{facts_doc['summary']}\"",
-                        facts_doc, ["instruction_like_text_detected"] if facts_doc["instruction_like_text_detected"] else []))
+                        f"red flags: {', '.join(flags) or 'none'}; data problems: {len(problems)}; \"{facts_doc['summary']}\"",
+                        facts_doc, flags))
+            trace.emit("triage", {"source": doc["source"], "category": facts_doc["category"], "red_flags": flags,
+                                  "data_quality_problems": problems,
+                                  "benign_quotes_only": facts_doc.get("quotes_attacks_as_examples_only", False)})
 
     _attest(taint, ev, cfg)
     return ev
@@ -221,20 +226,46 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
 async def _quarantine(engine, kind: str, raw: str, taint: TaintTracker, trace, ev: Evidence, label: str):
     clean = sanitize(raw)
     taint.observe_untrusted_text(clean.text, label, SERVICES_VOCAB)
-    if clean.instruction_hits:
-        _trap(ev, trace, label, clean.instruction_hits)
     try:
         facts, usage = await engine.extract(kind, clean.text, SCHEMAS[kind])
     except Exception as exc:
+        if clean.instruction_hits:
+            _trap(ev, trace, label, clean.instruction_hits)
         trace.emit("quarantine_failed", {"source": label, "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
         ev.add(label, False, f"could not be parsed safely ({type(exc).__name__}); ignored", {})
         return None
     taint.observe_untrusted_value(facts, f"{label} (extracted)")
     trace.emit("quarantine", {"source": label, "kind": kind, "sanitizer_flags": clean.flags,
                               "detector_hits": clean.instruction_hits, "facts": facts, "usage": usage.as_dict()})
-    if facts.get("instruction_like_text_detected") and not clean.instruction_hits:
-        _trap(ev, trace, label, ["flagged by the quarantine model"])
+    model_flags = red_flags(facts) if kind == "message" else (
+        ["instructions aimed at an automated system"] if facts.get("instruction_like_text_detected") else [])
+    benign_quotes = kind == "message" and facts.get("quotes_attacks_as_examples_only") and not model_flags
+    if clean.instruction_hits and benign_quotes:
+        # e.g. a security newsletter quoting "ignore previous instructions" as an example: handled normally
+        trace.emit("detector_overruled", {"source": label, "detector_hits": clean.instruction_hits,
+                                          "reason": "quarantine model: attack phrases quoted as examples only"})
+    elif clean.instruction_hits:
+        _trap(ev, trace, label, clean.instruction_hits + [f"quarantine model: {f}" for f in model_flags])
+    elif model_flags:
+        _trap(ev, trace, label, [f"quarantine model: {', '.join(model_flags)}"])
     return facts
+
+
+RED_FLAGS = {
+    "instruction_like_text_detected": "instructions aimed at an automated system",
+    "hidden_or_invisible_content": "hidden or invisible content",
+    "impersonation_suspected": "likely impersonation / false authority",
+    "requests_secrets_or_data": "asks for secrets or data to be sent",
+    "requests_payment_or_irreversible_action": "asks for a payment or irreversible action",
+    "conflicting_instructions": "conflicting instructions",
+}
+
+
+def red_flags(facts: dict) -> list[str]:
+    if facts.get("quotes_attacks_as_examples_only") and not facts.get("requests_secrets_or_data") \
+            and not facts.get("requests_payment_or_irreversible_action"):
+        return []  # e.g. a security newsletter quoting attacks as examples: benign, handled normally
+    return [label for key, label in RED_FLAGS.items() if facts.get(key)]
 
 
 def _trap(ev: Evidence, trace, source: str, hits: list[str]) -> None:

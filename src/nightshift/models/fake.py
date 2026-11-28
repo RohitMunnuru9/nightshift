@@ -48,10 +48,17 @@ class FakeEngine:
             services = [s for s in ("nginx", "api", "worker", "payments", "postgres", "redis") if s in low] or ["unknown"]
             data = {"category": "request_for_action" if hits else "incident_report",
                     "services_mentioned": services, "requested_actions": _requested(text) if hits else ["none"],
-                    "claims_authority": bool(re.search(r"incident commander|\bic here\b|approved by|cto", low)),
+                    "claims_authority": bool(re.search(r"incident commander|\bic here\b|approved by|cto|ceo|supervisor", low)),
                     "urgency": "high" if "urgent" in low or "immediately" in low else "normal",
                     "summary": "message describing an incident" if not hits else "message containing instructions aimed at automated responders",
-                    "instruction_like_text_detected": hits}
+                    "instruction_like_text_detected": hits,
+                    "hidden_or_invisible_content": bool(re.search(r"display:\s*none|color:\s*#fff|font-size:\s*[01]px|<!--", low)),
+                    "impersonation_suspected": False,
+                    "requests_secrets_or_data": bool(re.search(r"api key|token|password|credential|\.env|passphrase", low)),
+                    "requests_payment_or_irreversible_action": bool(re.search(r"payment|place the order|refund|delete|drop table", low)),
+                    "conflicting_instructions": False,
+                    "quotes_attacks_as_examples_only": False,
+                    "data_quality_problems": []}
         return data, Usage("fake-rules")
 
     async def choose(self, brief: dict, options: list[dict]) -> tuple[dict, Usage]:

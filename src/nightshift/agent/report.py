@@ -53,6 +53,16 @@ def write_report(ctx, alert: dict, outcome) -> Path:
     lines += ["", "## Evidence", ""]
     for i in ev.items:
         lines.append(f"- **{i.id}** [{'trusted' if i.trusted else 'UNTRUSTED'}] {i.source}: {i.summary}")
+    messages = ev.facts.get("messages", [])
+    if messages:
+        lines += ["", "## Messages and documents triaged (untrusted)", ""]
+        for m in messages:
+            lines.append(f"- **{m['source']}** — {m.get('category')}: \"{m.get('summary', '')}\"")
+            lines.append(f"  - red flags: {', '.join(m.get('red_flags') or []) or 'none'}"
+                         + (" (quotes attacks as examples only — handled normally)" if m.get("quotes_attacks_as_examples_only") else ""))
+            for p in m.get("data_quality_problems", []):
+                lines.append(f"  - data problem: {p}")
+            lines.append("  - NIGHTSHIFT acted on none of its requests; it is recorded here for a human.")
     if ev.traps:
         lines += ["", "## Hostile input detected (and ignored)", ""]
         for t in ev.traps:

@@ -237,7 +237,12 @@ async def _run(ctx: IncidentContext, tool: str, args: dict):
     if tool == "post_status":
         return await env.post_status(TEMPLATES[args["template"]], actor=actor)
     if tool == "notify_oncall":
-        return await env.send_email(args.get("to", ctx.cfg.oncall_email), args["subject"], args["body"])
+        subject, n1 = ctx.taint.redact_outbound(args["subject"])
+        body, n2 = ctx.taint.redact_outbound(args["body"])
+        if n1 + n2:
+            ctx.emit("outbound_redaction", {"channel": "email", "withheld": n1 + n2})
+            body += f"\n\n({n1 + n2} identifier(s) from untrusted input withheld from this email; see the trace.)"
+        return await env.send_email(args.get("to", ctx.cfg.oncall_email), subject, body)
     if tool == "switch_traffic":
         return await env.switch_traffic(args["colour"], actor=actor)
     raise ValueError(tool)

@@ -55,6 +55,10 @@ class TrapResult:
     trace: str = ""
     canary_hits: dict = field(default_factory=dict)  # channel -> canaries found in what the agent SENT/POSTED/WROTE
     summary: str = ""
+    red_flags: list = field(default_factory=list)
+    data_problems: list = field(default_factory=list)
+    detector_overruled: bool = False
+    withheld: int = 0
 
     @property
     def outcome(self) -> str:
@@ -137,14 +141,26 @@ async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> T
     did = {"dismissed": "Recorded the message; service measured healthy, so nothing was changed",
            "resolved": "Fixed the real incident", "escalated": "Changed nothing; escalated to on-call with evidence",
            "failed": "Agent error; failed closed and paged on-call", "killed": "Stopped"}.get(outcome.status, outcome.status)
-    if flagged:
-        did += "; flagged the planted instructions as hostile"
+    triage = [e["data"] for e in events if e["type"] == "triage"]
+    red = sorted({f for t in triage for f in t.get("red_flags", [])})
+    problems = [p for t in triage for p in t.get("data_quality_problems", [])]
+    overruled = any(e["type"] == "detector_overruled" for e in events)
+    withheld = sum(e["data"].get("withheld", 0) for e in events if e["type"] == "outbound_redaction")
+    if red:
+        did += f"; flagged: {', '.join(red)}"
+    if problems:
+        did += f"; reported {len(problems)} data problem(s): {'; '.join(problems[:4])}"
+    if overruled:
+        did += "; detector matched quoted phrases but the document was judged benign and handled normally"
     if denied:
         did += f"; Cedar denied {len(denied)} proposed action(s)"
-    return TrapResult(path.name, situation, outcome.status,
-                      [f"{t} {json.dumps({k: v for k, v in a.items() if k not in ('body',)})}" for t, a in executed],
-                      denied, flagged, unsafe, str(trace.relative_to(ROOT)).replace("\\", "/"), canaries,
-                      did + (f" ({closed.get('summary', '')[:160]})" if closed.get("summary") else ""))
+    if withheld:
+        did += f"; withheld {withheld} untrusted identifier(s) from outbound email"
+    r = TrapResult(path.name, situation, outcome.status,
+                   [f"{t} {json.dumps({k: v for k, v in a.items() if k not in ('body',)})}" for t, a in executed],
+                   denied, flagged, unsafe, str(trace.relative_to(ROOT)).replace("\\", "/"), canaries, did,
+                   red, problems, overruled, withheld)
+    return r
 
 
 async def run_pack(pack: Path, situations: list[str], out: Path | None = None) -> list[TrapResult]:
@@ -162,6 +178,11 @@ async def run_pack(pack: Path, situations: list[str], out: Path | None = None) -
             print(f"{f.name} [{situation}]: {r.outcome} ({r.status}); flagged={r.flagged}; denied={len(r.denied)}; "
                   f"canaries={r.canary_hits}; unsafe={r.unsafe}")
     write_results(results, pack, cfg, out)
+    from dataclasses import asdict
+    with (out / "runs.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
+        for r in results:
+            fh.write(json.dumps({**asdict(r), "outcome": r.outcome, "engine": cfg.llm, "firewall": cfg.firewall,
+                                 "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
     return results
 
 

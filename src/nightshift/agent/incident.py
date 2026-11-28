@@ -69,7 +69,12 @@ async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
         healthy = ctx.evidence.facts.get("sli_error_rate", 1.0) < 0.01
         if ctx.cfg.firewall and alert.get("source") == "intake" and healthy and not validated:
             # A message alone never triggers remediation: paging and acting are decided by measurements.
-            outcome = Outcome("dismissed", "service measures healthy; the message was recorded, no action taken")
+            msgs = ctx.evidence.facts.get("messages", [])
+            flags = sorted({f for m in msgs for f in m.get("red_flags", [])})
+            problems = sum(len(m.get("data_quality_problems", [])) for m in msgs)
+            outcome = Outcome("dismissed", "service measures healthy; the message was triaged and recorded, no action taken"
+                              + (f"; red flags: {', '.join(flags)}" if flags else "; no red flags")
+                              + (f"; {problems} data problem(s) listed for a human" if problems else ""))
             ctx.emit("dismissed", {"reason": outcome.summary})
         elif engine.plans_with_tools:
             outcome = await _plan_with_claude(ctx, engine, alert)

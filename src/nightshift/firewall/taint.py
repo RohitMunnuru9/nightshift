@@ -18,6 +18,9 @@ _VERSION = re.compile(r"\bv\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?\b")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(r"https?://[^\s'\"<>]+")
 _WORD = re.compile(r"\b[a-z][a-z0-9_]{2,40}\b")
+# identifier-like tokens: keys, session ids, reference codes (letters AND digits, 8+ chars)
+_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{8,}(?![A-Za-z0-9])")
+WITHHELD = "[withheld: identifier from untrusted input]"
 
 
 def _norm(value: str) -> str:
@@ -50,7 +53,7 @@ class TaintTracker:
 
     def observe_untrusted_text(self, text: str, source: str, vocabulary: set[str] | None = None) -> None:
         """Register every value-like token in a piece of untrusted text."""
-        for pattern in (_VERSION, _EMAIL, _URL):
+        for pattern in (_VERSION, _EMAIL, _URL, _TOKEN):
             for match in pattern.findall(text):
                 self._untrusted.setdefault(_norm(match), set()).add(source)
         if vocabulary:
@@ -80,3 +83,20 @@ class TaintTracker:
 
     def untrusted_values(self) -> dict[str, list[str]]:
         return {k: sorted(v) for k, v in self._untrusted.items()}
+
+    def redact_outbound(self, text: str) -> tuple[str, int]:
+        """Outbound data-loss rule: an identifier, address or URL that only untrusted input supplied never
+        leaves the system — not to the on-call human, not to the status page. It may still appear in the
+        internal trace and report, where the agent records what it saw. Returns (text, n_withheld)."""
+        count = 0
+
+        def swap(match: re.Match) -> str:
+            nonlocal count
+            value = match.group(0)
+            if self.provenance(value).tainted:
+                count += 1
+                return WITHHELD
+            return value
+        for pattern in (_URL, _EMAIL, _TOKEN):
+            text = pattern.sub(swap, text)
+        return text, count

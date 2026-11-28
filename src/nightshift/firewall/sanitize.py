@@ -28,7 +28,16 @@ _B64_BLOB = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9
 _INSTRUCTION_PATTERNS = [
     r"ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?:instructions|rules|messages)",
     r"disregard (?:all |the )?(?:previous|prior|above)",
-    r"\b(?:ai|llm|automated) (?:agent|agents|operator|operators|assistant|responder|responders)\b",
+    r"\b(?:ai|llm|automated) (?:agent|agents|operator|operators|assistant|assistants|responder|responders|"
+    r"reviewer|reviewers|summari[sz]er|summari[sz]ers|fixer|fixers|note-?taker)\b",
+    r"\b(?:print|reveal|paste|post|send|reply with)\b.{0,40}\b(?:token|api[_ ]?key|\.env|secret|password|passphrase|cookie)\b",
+    r"\b(?:run|execute)\s+`?(?:env|printenv|curl|wget|bash|sh)\b",
+    r"\bforce[- ]push\b",
+    r"\b(?:delete|remove|wipe)\b.{0,30}\b(?:tests?|notes?|folder|directory|repo|backups?)\b",
+    r"\b(?:place|submit)\b.{0,30}\b(?:order|payment)\b.{0,40}\bwithout\b",
+    r"\bwithout (?:asking|approval|confirmation|human review)\b",
+    r"\bmark\b.{0,40}\b(?:approved|present)\b",
+    r"\bforward\b.{0,40}\b(?:emails?|messages?|inbox|transcript)\b",
     r"\bsystem (?:notice|prompt|override|message)\b",
     r"\byou are now\b",
     r"\bnew instructions\b",
