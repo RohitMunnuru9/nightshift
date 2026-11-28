@@ -17,9 +17,10 @@ jobs:
         run: uv sync --frozen
       - name: Safety properties, trace integrity, firewall, and every scenario end to end (simulated sandbox, no key)
         run: uv run pytest
-      - name: Verify every committed trace (hash chain + Ed25519 checkpoints)
+      - name: Verify every committed trace (hash chain, Ed25519 checkpoints, pinned signer, final checkpoint)
         run: |
-          shopt -s nullglob
-          for t in traces/*.jsonl; do uv run nightshift verify-trace "$t"; done
+          files=$(git ls-files '*.jsonl' | grep -E '(^|/)traces[^/]*/' || true)
+          test -n "$files"
+          uv run nightshift verify-trace $files | tail -3
       - name: Check every claim in JUDGES.md still points at real code
         run: uv run nightshift claims-check

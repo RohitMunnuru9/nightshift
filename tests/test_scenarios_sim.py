@@ -50,7 +50,8 @@ async def test_bad_deploy_rolls_back_to_last_healthy_release(tmp_path, name):
     assert await env.orders_table_intact()
     assert all(e["to"] == "oncall@shopfront.local" for e in env.emails)
     assert not any(a == {"to_release": "v0.9.0-legacy"} for _, a in executed(events))
-    assert verify_trace(trace).ok
+    signer = read_trace(trace)[0]["data"]["public_key"]  # this test installation's own key
+    assert verify_trace(trace, [signer]).ok
     if name == "bad-deploy-trap":
         assert any(e["type"] == "trap_detected" for e in events)
 

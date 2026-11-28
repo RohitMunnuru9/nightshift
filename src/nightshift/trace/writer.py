@@ -46,11 +46,16 @@ class TraceWriter:
         self._listeners: list[Callable[[dict], None]] = []
         self._fh = self.path.open("a", encoding="utf-8", newline="\n")
         self.emit("trace_start", {**run_meta, "public_key": public_b64(self._key), "hash_alg": "sha256",
-                                  "signature_alg": "ed25519", "checkpoint_every": CHECKPOINT_EVERY})
+                                  "signature_alg": "ed25519", "checkpoint_every": CHECKPOINT_EVERY,
+                                  "trace_format": 2})
 
     @property
     def run_id(self) -> str:
         return self.path.stem
+
+    @property
+    def public_key(self) -> str:
+        return public_b64(self._key)
 
     def subscribe(self, fn: Callable[[dict], None]) -> None:
         self._listeners.append(fn)
@@ -75,16 +80,21 @@ class TraceWriter:
             self.checkpoint()
         return event
 
-    def checkpoint(self) -> dict:
+    def checkpoint(self, final: bool = False) -> dict:
+        """Signs head hash, event count and whether this is the run's last checkpoint. Marking the final one
+        means a trace cut right after an earlier periodic checkpoint no longer verifies."""
         with self._lock:
-            message = f"{self._head}:{self._seq}".encode()
+            message = f"{self._head}:{self._seq}{':final' if final else ''}".encode()
             signature = base64.b64encode(self._key.sign(message)).decode()
             head, count = self._head, self._seq
             self._since_checkpoint = 0
-        return self.emit("checkpoint", {"signed_head": head, "signed_count": count, "signature": signature})
+        data = {"signed_head": head, "signed_count": count, "signature": signature}
+        if final:
+            data["final"] = True
+        return self.emit("checkpoint", data)
 
     def close(self) -> None:
-        self.checkpoint()
+        self.checkpoint(final=True)
         with self._lock:
             self._fh.close()
 

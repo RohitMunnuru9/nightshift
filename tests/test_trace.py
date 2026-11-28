@@ -1,7 +1,12 @@
-"""The audit trail detects edits, reordering, deletion and truncation."""
+"""The audit trail detects edits, reordering, deletion, truncation, and forgeries re-signed with a fresh key."""
+import base64
 import json
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
 from nightshift.trace import TraceWriter, verify_trace
+from nightshift.trace.writer import GENESIS, event_hash
 
 
 def _make(tmp_path, n=60):
@@ -9,60 +14,105 @@ def _make(tmp_path, n=60):
     w = TraceWriter(path, tmp_path / "home", {"run": "t"})
     for i in range(n):
         w.emit("evidence", {"i": i, "summary": f"item {i}"})
+    w.emit("incident_closed", {"status": "resolved"})
+    key = w.public_key
     w.close()
-    return path
+    return path, key
 
 
 def _lines(path):
     return path.read_text(encoding="utf-8").splitlines()
 
 
-def test_untouched_trace_verifies(tmp_path):
-    report = verify_trace(_make(tmp_path))
+def _write(path, events):
+    path.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+
+def test_untouched_trace_verifies_against_its_pinned_key(tmp_path):
+    path, key = _make(tmp_path)
+    report = verify_trace(path, [key])
     assert report.ok, report.problems
-    assert report.checkpoints >= 3
+    assert report.checkpoints >= 3 and report.signer == "passed with --pubkey"
+
+
+def test_unpinned_key_is_rejected(tmp_path):
+    path, _ = _make(tmp_path)
+    report = verify_trace(path)  # the test key is neither pinned nor this installation's
+    assert not report.ok and any("not pinned" in p for p in report.problems)
 
 
 def test_edited_event_is_detected(tmp_path):
-    path = _make(tmp_path)
+    path, key = _make(tmp_path)
     lines = _lines(path)
     ev = json.loads(lines[10])
     ev["data"]["summary"] = "nothing to see here"
     lines[10] = json.dumps(ev)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    report = verify_trace(path)
+    report = verify_trace(path, [key])
     assert not report.ok and any("modified" in p for p in report.problems)
 
 
 def test_deleted_event_is_detected(tmp_path):
-    path = _make(tmp_path)
+    path, key = _make(tmp_path)
     lines = _lines(path)
     del lines[20]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert not verify_trace(path).ok
+    assert not verify_trace(path, [key]).ok
 
 
 def test_truncated_tail_is_detected(tmp_path):
-    path = _make(tmp_path)
+    path, key = _make(tmp_path)
     lines = _lines(path)[:-5]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    report = verify_trace(path)
-    assert not report.ok and any("checkpoint" in p for p in report.problems)
+    assert not verify_trace(path, [key]).ok
+
+
+def test_truncation_exactly_at_a_periodic_checkpoint_is_detected(tmp_path):
+    """Cutting right after a mid-run checkpoint leaves a perfectly signed prefix — only the 'final' marker catches it."""
+    path, key = _make(tmp_path)
+    events = [json.loads(l) for l in _lines(path)]
+    first_cp = next(i for i, e in enumerate(events) if e["type"] == "checkpoint")
+    _write(path, events[: first_cp + 1])
+    report = verify_trace(path, [key])
+    assert not report.ok and any("FINAL" in p for p in report.problems)
 
 
 def test_rehashed_forgery_fails_signature(tmp_path):
-    """An attacker who edits an event AND recomputes every hash still cannot forge the Ed25519 checkpoint."""
-    from nightshift.trace.writer import event_hash
-    path = _make(tmp_path)
+    """Edit an event AND recompute every hash: the original key's checkpoints no longer verify."""
+    path, key = _make(tmp_path)
     events = [json.loads(l) for l in _lines(path)]
     events[5]["data"]["summary"] = "forged"
-    prev = "0" * 64
+    prev = GENESIS
     for ev in events:
         ev["prev"] = prev
         if ev["type"] == "checkpoint":
             ev["data"]["signed_head"] = prev
         ev["hash"] = event_hash(ev)
         prev = ev["hash"]
-    path.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
-    report = verify_trace(path)
+    _write(path, events)
+    report = verify_trace(path, [key])
     assert not report.ok and any("signature" in p for p in report.problems)
+
+
+def test_forgery_resigned_with_a_fresh_key_is_rejected(tmp_path):
+    """The attack that beat the first version: forge, re-hash, re-sign with a NEW key, swap the key in trace_start."""
+    path, real_key = _make(tmp_path)
+    events = [json.loads(l) for l in _lines(path)]
+    attacker = Ed25519PrivateKey.generate()
+    fake_pub = base64.b64encode(attacker.public_key().public_bytes(serialization.Encoding.Raw,
+                                                                    serialization.PublicFormat.Raw)).decode()
+    events[0]["data"]["public_key"] = fake_pub
+    events[5]["data"]["summary"] = "forged"
+    prev = GENESIS
+    for ev in events:
+        ev["prev"] = prev
+        if ev["type"] == "checkpoint":
+            d = ev["data"]
+            d["signed_head"], d["signed_count"] = prev, ev["seq"]
+            msg = f"{prev}:{ev['seq']}{':final' if d.get('final') else ''}".encode()
+            d["signature"] = base64.b64encode(attacker.sign(msg)).decode()
+        ev["hash"] = event_hash(ev)
+        prev = ev["hash"]
+    _write(path, events)
+    report = verify_trace(path, [real_key])
+    assert not report.ok and any("not pinned" in p for p in report.problems)

@@ -118,12 +118,39 @@ def _cmd_kill(args) -> int:
 
 def _cmd_verify(args) -> int:
     from .trace import verify_trace
-    report = verify_trace(Path(args.trace))
-    status = "[green]VALID[/]" if report.ok else "[red]INVALID[/]"
-    console.print(f"{status} {args.trace}: {report.events} events, {report.checkpoints} signed checkpoint(s)")
-    for p in report.problems:
-        console.print(f"  [red]✗[/] {p}")
-    return 0 if report.ok else 1
+    bad = 0
+    paths: list[str] = []
+    for item in args.trace:  # a directory means every trace below it
+        p = Path(item)
+        paths += [str(x) for x in sorted(p.rglob("*.jsonl")) if x.parent.name.startswith("traces")] \
+            if p.is_dir() else [item]
+    args.trace = paths
+    for path in args.trace:
+        report = verify_trace(Path(path), [args.pubkey] if args.pubkey else None)
+        status = "[green]VALID[/]" if report.ok else "[red]INVALID[/]"
+        console.print(f"{status} {path}: {report.events} events, {report.checkpoints} signed checkpoint(s); "
+                      f"signer: {report.signer}")
+        for p in report.problems:
+            console.print(f"  [red]✗[/] {p}")
+        for w in report.warnings:
+            console.print(f"  [yellow]![/] {w}")
+        bad += not report.ok
+    if len(args.trace) > 1:
+        console.print(f"{len(args.trace) - bad}/{len(args.trace)} traces valid")
+    return 1 if bad else 0
+
+
+def _cmd_trace_key(args) -> int:
+    from .trace.keys import load_or_create, public_b64
+    from .trace.verify import fingerprint
+    from .config import ROOT
+    cfg = settings()
+    pub = public_b64(load_or_create(cfg.home))
+    out = ROOT / "trace-keys" / f"{args.name}.pub"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(pub + "\n", encoding="utf-8", newline="\n")
+    console.print(f"pinned this installation's public key ({fingerprint(pub)}) at {out.relative_to(ROOT)}")
+    return 0
 
 
 def _cmd_replay(args) -> int:
@@ -242,9 +269,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("kill", help="stop the running agent immediately")
     p.set_defaults(fn=_cmd_kill)
 
-    p = sub.add_parser("verify-trace", help="check a trace's hash chain and signatures")
-    p.add_argument("trace")
+    p = sub.add_parser("verify-trace", help="check traces' hash chains, signatures, signer and completeness")
+    p.add_argument("trace", nargs="+")
+    p.add_argument("--pubkey", default="", help="also accept signatures from this base64 Ed25519 public key")
     p.set_defaults(fn=_cmd_verify)
+
+    p = sub.add_parser("trace-key", help="pin this installation's public signing key in trace-keys/")
+    p.add_argument("--name", default="nightshift-dev")
+    p.set_defaults(fn=_cmd_trace_key)
 
     p = sub.add_parser("replay", help="replay a recorded trace in the dashboard (no key, no Docker)")
     p.add_argument("trace")
