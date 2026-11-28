@@ -16,7 +16,7 @@ import time
 import anthropic
 
 from ..firewall.schemas import EXTRACTOR_SYSTEM
-from .base import CostMeter, SchemaError, Usage, validate
+from .base import CostMeter, SchemaError, Usage, clamp_lengths, validate
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -73,7 +73,7 @@ class ClaudeEngine:
         if response.stop_reason == "refusal":
             raise SchemaError("extractor refused this document")
         text_out = next((b.text for b in response.content if b.type == "text"), "")
-        data = json.loads(text_out)
+        data = clamp_lengths(schema, json.loads(text_out))
         validate(schema, data)
         return data, usage
 

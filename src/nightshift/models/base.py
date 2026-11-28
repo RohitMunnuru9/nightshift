@@ -130,6 +130,19 @@ def validate(schema: dict, data, path: str = "$") -> None:
             raise SchemaError(f"{path}: {data!r} not in enum")
 
 
+def clamp_lengths(schema: dict, data):
+    """Length limits are a safety cap, not a reason to discard a whole extraction: truncate over-long
+    strings (structured output does not always enforce maxLength). Types and enums are still validated."""
+    t = schema.get("type")
+    if t == "object" and isinstance(data, dict):
+        return {k: clamp_lengths(schema.get("properties", {}).get(k, {}), v) for k, v in data.items()}
+    if t == "array" and isinstance(data, list):
+        return [clamp_lengths(schema.get("items", {}), v) for v in data[:20]]
+    if t == "string" and isinstance(data, str) and "maxLength" in schema and len(data) > schema["maxLength"]:
+        return data[: schema["maxLength"] - 1] + "…"
+    return data
+
+
 def parse_json_loose(text: str):
     """Parse model JSON output, tolerating code fences (small local models add them)."""
     text = text.strip()

@@ -15,7 +15,7 @@ import time
 import httpx
 
 from ..firewall.schemas import EXTRACTOR_SYSTEM
-from .base import CostMeter, SchemaError, Usage, parse_json_loose, validate
+from .base import CostMeter, SchemaError, Usage, clamp_lengths, parse_json_loose, validate
 
 NUM_CTX = 8192
 
@@ -56,7 +56,7 @@ class OllamaEngine:
             if usage.input_tokens >= NUM_CTX - 64:
                 raise SchemaError(f"prompt hit the {NUM_CTX}-token context limit and may have been truncated")
             try:
-                data = parse_json_loose(out["message"]["content"])
+                data = clamp_lengths(schema, parse_json_loose(out["message"]["content"]))
                 validate(schema, data)
                 return data, usage
             except (SchemaError, ValueError, KeyError) as exc:
