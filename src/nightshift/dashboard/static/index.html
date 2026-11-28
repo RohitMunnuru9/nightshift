@@ -291,6 +291,20 @@ function handle(e) {
     case "unfreeze": setStatus("ok", "ON CALL"); addLine(ts, "UNFREEZE", "k-verify", esc(d.source)); break;
     case "checkpoint": $("ckpt").textContent = ++state.checkpoints; break;
     case "spend": $("spend").textContent = "$" + (d.incident_usd || 0).toFixed(3); break;
+    case "intake_received": addLine(ts, "INBOX", "k-untrusted", `email from <b>${esc(d.from)}</b>: “${esc(d.subject)}” — untrusted intake`); break;
+    case "triage":
+      addLine(ts, "TRIAGE", d.red_flags?.length ? "k-trap" : "k-sys", `${esc(d.source)} · ${esc(d.category)}` +
+        (d.red_flags?.length ? ` · red flags: <b>${d.red_flags.map(esc).join(", ")}</b>` : " · no red flags") +
+        (d.data_quality_problems?.length ? ` · ${d.data_quality_problems.length} data problem(s): ${esc(d.data_quality_problems.slice(0, 2).join("; "))}` : ""));
+      if (d.red_flags?.length) fw(`<span class="src">${esc(d.source)}</span> · triage: ${d.red_flags.map(esc).join(" · ")}`);
+      break;
+    case "dismissed": addLine(ts, "NO ACTION", "k-allow", esc(d.reason)); break;
+    case "detector_overruled": addLine(ts, "BENIGN", "k-sys", `${esc(d.source)}: detector matched quoted phrases; judged benign — handled normally`); break;
+    case "outbound_redaction": addLine(ts, "WITHHELD", "k-verify", `${d.withheld} identifier(s) from untrusted input withheld from the ${esc(d.channel)}`); break;
+    case "retry": addLine(ts, "RETRY", "k-sys", `${esc(d.call)} attempt ${d.attempt}: ${esc(d.error)}`); break;
+    case "page_failed": addLine(ts, "PAGE FAILED", "k-deny", "the page to on-call could not be delivered — incident marked failed"); break;
+    case "stop_email_ignored": addLine(ts, "STOP IGNORED", "k-trap", `STOP email from ${esc(d.from)} ignored: ${esc(d.reason)}`); break;
+    case "autonomy_promoted": addLine(ts, "PROMOTED", "k-allow", `${esc(d.tool)} earned autonomy after ${d.verified_successes} verified successes`); break;
     case "agent_error": case "watcher_error": case "quarantine_failed": addLine(ts, "ERROR", "k-deny", esc(JSON.stringify(d))); break;
   }
 }

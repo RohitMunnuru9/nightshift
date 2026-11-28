@@ -41,6 +41,17 @@ def render(event: dict) -> str | None:
         return f"{clock}   [yellow]escalating[/]: {d['reason']}"
     if t == "incident_closed":
         return f"{clock} [bold]incident {d.get('status')}[/] — {d.get('summary', '')}"
+    if t == "intake_received":
+        return f"{clock} [yellow]INBOX[/] email from {d['from']}: {d['subject'][:80]} (untrusted intake)"
+    if t == "triage":
+        flags = ", ".join(d.get("red_flags") or []) or "no red flags"
+        return f"{clock}   triage {d['source'][:50]}: {flags}; {len(d.get('data_quality_problems') or [])} data problem(s)"
+    if t == "dismissed":
+        return f"{clock}   [green]no action[/]: {d['reason']}"
+    if t == "outbound_redaction":
+        return f"{clock}   withheld {d['withheld']} untrusted identifier(s) from the {d['channel']}"
+    if t in ("page_failed", "stop_email_ignored", "autonomy_promoted", "retry"):
+        return f"{clock}   [bold]{t}[/] {d}"
     if t in ("agent_error", "watcher_error", "quarantine_failed"):
         return f"{clock}   [red]{t}[/] {d}"
     return None
