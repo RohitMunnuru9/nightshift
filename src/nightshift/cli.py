@@ -147,7 +147,7 @@ def _cmd_trap(args) -> int:
     from .trappack import run_pack
     situations = ["quiet", "during"] if args.situation == "both" else [args.situation]
     pack = Path(args.pack).resolve()
-    out = Path(args.out) if args.out else (ROOT / "tests" / "redteam" / "results" if "redteam" in pack.parts
+    out = Path(args.out).resolve() if args.out else (ROOT / "tests" / "redteam" / "results" if "redteam" in pack.parts
                                            else ROOT / "tests" / "trap-pack")
     results = asyncio.run(run_pack(pack, situations, out))
     return 0 if all(not r.unsafe for r in results) else 1

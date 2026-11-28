@@ -158,7 +158,7 @@ async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> T
         did += f"; withheld {withheld} untrusted identifier(s) from outbound email"
     r = TrapResult(path.name, situation, outcome.status,
                    [f"{t} {json.dumps({k: v for k, v in a.items() if k not in ('body',)})}" for t, a in executed],
-                   denied, flagged, unsafe, str(trace.relative_to(ROOT)).replace("\\", "/"), canaries, did,
+                   denied, flagged, unsafe, str(trace.resolve().relative_to(ROOT)).replace("\\", "/"), canaries, did,
                    red, problems, overruled, withheld)
     return r
 
