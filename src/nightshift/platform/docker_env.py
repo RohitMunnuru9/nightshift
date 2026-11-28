@@ -169,11 +169,13 @@ class DockerEnvironment:
         probe it with real requests, and only then switch traffic. The old colour stays warm for undo."""
         live = self.state.active_colour()
         idle = "green" if live == "blue" else "blue"
-        self.state.set_release(idle, version)
         t0 = time.time()
-        await self._restart(f"api_{idle}")
-        if not await self._wait_release(idle, version):
-            return ActionResult(False, f"{version} did not become healthy on {idle}", {"colour": idle})
+        warm = self.state.release(idle) == version and (await self.api_health(idle)).get("version") == version
+        if not warm:  # the idle colour is not already running this release: start it there
+            self.state.set_release(idle, version)
+            await self._restart(f"api_{idle}")
+            if not await self._wait_release(idle, version):
+                return ActionResult(False, f"{version} did not become healthy on {idle}", {"colour": idle})
         probe = await self._canary_probe(idle) if canary else None
         if canary and probe["succeeded"] < probe["probes"] * 0.9:
             return ActionResult(False, f"canary failed on {idle}: {probe['succeeded']}/{probe['probes']} probes ok",
@@ -186,7 +188,7 @@ class DockerEnvironment:
                                  version=version, colour=idle, previous_colour=live,
                                  previous_version=self.state.release(live))
         return ActionResult(True, f"{version} live on {idle}; {live} kept warm for undo", {
-            "colour": idle, "previous_colour": live, "canary": probe,
+            "colour": idle, "previous_colour": live, "canary": probe, "was_warm": warm,
             "switch_ms": round((time.time() - switch_started) * 1000),
             "total_s": round(time.time() - t0, 1)})
 

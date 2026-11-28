@@ -1,0 +1,224 @@
+"""One incident, from alert to verified recovery or escalation.
+
+Two planning paths share every safety layer:
+  * Claude mode — Opus investigates with read tools over several turns, records hypotheses, proposes
+    typed actions. Every action goes through the same policy gate.
+  * Offline / fake mode — code builds the options; the model (or rules) picks one.
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+
+from ..firewall.sanitize import sanitize, detect_instructions
+from .diagnosis import Hypothesis, best_confidence, candidates, diagnose
+from .evidence import collect, parse_logs
+from .killswitch import Killed
+from .prompts import ACTION_TOOLS, PLANNER_SYSTEM, PLANNER_TOOLS, READ_TOOLS
+from .report import write_report
+from .tools import IncidentContext, execute_action
+
+MAX_PLANNER_TURNS = 14
+
+
+@dataclass
+class Outcome:
+    status: str  # resolved | escalated | killed | failed
+    summary: str
+    root_cause: str = ""
+    seconds: float = 0.0
+
+
+def brief(ctx: IncidentContext, alert: dict) -> dict:
+    return {
+        "incident": ctx.incident_id,
+        "alert": alert,
+        "evidence": [i.brief() for i in ctx.evidence.items],
+        "hypotheses": [{"id": h.id, "title": h.title, "status": h.status, "confidence_pct": h.confidence_pct,
+                        "checks": [f"{'✓' if c.passed else ('✗' if c.passed is False else '?')} {c.name}: {c.note}"
+                                   for c in h.checks]} for h in ctx.hypotheses],
+        "supported_actions": [{"tool": t, "args": a, "label": label, "hypothesis": h.id}
+                              for h in ctx.hypotheses if h.status == "validated" for t, a, label in h.actions],
+        "untrusted_inputs_with_instructions": ctx.evidence.traps,
+    }
+
+
+async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
+    t0 = time.time()
+    try:
+        ctx.emit("hypotheses", {"hypotheses": [h.as_dict() for h in ctx.hypotheses]})
+        if engine.plans_with_tools:
+            outcome = await _plan_with_claude(ctx, engine, alert)
+        else:
+            outcome = await _plan_with_options(ctx, engine, alert)
+    except Killed as exc:
+        outcome = Outcome("killed", f"stopped by kill switch ({exc})")
+    except Exception as exc:  # the agent must fail closed and loudly
+        ctx.emit("agent_error", {"error": f"{type(exc).__name__}: {exc}"})
+        outcome = Outcome("failed", f"agent error: {type(exc).__name__}: {exc}")
+        try:
+            await _escalate(ctx, f"NIGHTSHIFT hit an internal error and stopped: {type(exc).__name__}", "")
+        except Exception:
+            pass
+    outcome.seconds = round(time.time() - t0, 1)
+    if outcome.status != "killed":
+        await _follow_up_comms(ctx, outcome)
+    report_path = write_report(ctx, alert, outcome)
+    ctx.emit("incident_closed", {"status": outcome.status, "summary": outcome.summary, "root_cause": outcome.root_cause,
+                                 "seconds": outcome.seconds, "report": str(report_path)})
+    return outcome
+
+
+async def prepare(ctx_factory, env, engine, taint, cfg, trace, alert: dict, intake=None):
+    """Collect evidence and diagnose. Separated so tests can inspect the diagnosis alone."""
+    opened = time.time()
+    ev = await collect(env, engine, taint, cfg, trace, opened, intake)
+    hyps = diagnose(ev)
+    return ctx_factory(ev, hyps)
+
+
+# ------------------------------------------------------------------ offline / fake path
+async def _plan_with_options(ctx: IncidentContext, engine, alert: dict) -> Outcome:
+    tried: set[str] = set()
+    for _round in range(4):
+        ctx.kill.check()
+        opts = [c for c in candidates(ctx.hypotheses) if c.id not in tried or c.tool == "escalate"]
+        options = [{"id": c.id, "kind": "escalate" if c.tool == "escalate" else "action", "tool": c.tool,
+                    "args": c.args, "label": c.label, "hypothesis": c.hypothesis,
+                    "confidence_pct": c.confidence_pct} for c in opts]
+        short = {"alert": alert, "hypotheses": [{"id": h.id, "title": h.title, "status": h.status,
+                                                 "confidence_pct": h.confidence_pct} for h in ctx.hypotheses]}
+        choice, usage = await engine.choose(short, options)
+        picked = opts[choice["choice"]]
+        ctx.emit("planner_choice", {"option": options[choice["choice"]], "rationale": choice["rationale"],
+                                    "usage": usage.as_dict()})
+        if picked.tool == "escalate":
+            return await _escalate(ctx, choice["rationale"], _packet(ctx))
+        tried.add(picked.id)
+        result = await execute_action(ctx, picked.tool, picked.args, choice["rationale"], engine.name)
+        if result.get("verification", {}).get("recovered"):
+            h = next(h for h in ctx.hypotheses if h.id == picked.hypothesis)
+            return Outcome("resolved", f"{picked.label}; customer error rate back to "
+                                       f"{result['verification']['error_rate']:.1%}", h.title)
+    return await _escalate(ctx, "options exhausted without a verified recovery", _packet(ctx))
+
+
+# ------------------------------------------------------------------ Claude path
+async def _plan_with_claude(ctx: IncidentContext, engine, alert: dict) -> Outcome:
+    messages: list = [{"role": "user", "content": "Incident brief (built by code):\n" +
+                       json.dumps(brief(ctx, alert), indent=1, default=str)}]
+    for turn in range(MAX_PLANNER_TURNS):
+        ctx.kill.check()
+        response, usage = await engine.plan_turn(PLANNER_SYSTEM, messages, PLANNER_TOOLS)
+        thinking = [b.thinking for b in response.content if getattr(b, "type", "") == "thinking" and b.thinking]
+        text = [b.text for b in response.content if getattr(b, "type", "") == "text" and b.text]
+        ctx.emit("planner_turn", {"turn": turn, "stop_reason": response.stop_reason, "thinking": thinking,
+                                  "text": text, "usage": usage.as_dict(), "incident_usd": engine.meter.incident_usd})
+        if response.stop_reason == "refusal":
+            return await _escalate(ctx, "the planner model declined this incident", _packet(ctx))
+        messages.append({"role": "assistant", "content": response.content})
+        calls = [b for b in response.content if getattr(b, "type", "") == "tool_use"]
+        if not calls:
+            return await _escalate(ctx, "planner stopped without resolving or escalating", _packet(ctx))
+        results = []
+        terminal: Outcome | None = None
+        for call in calls:
+            args = dict(call.input)
+            if call.name == "resolve_incident":
+                if not ctx.recovered:
+                    payload = {"error": "refused: no verification has shown recovery yet"}
+                else:
+                    terminal = Outcome("resolved", args.get("summary", ""), args.get("root_cause", ""))
+                    payload = {"ok": True}
+            elif call.name == "escalate":
+                terminal = await _escalate(ctx, args.get("reason", ""), args.get("summary", ""))
+                payload = {"ok": True}
+            elif call.name in READ_TOOLS:
+                payload = await _read_tool(ctx, call.name, args)
+            elif call.name in ACTION_TOOLS:
+                rationale = args.pop("rationale", "")
+                payload = await execute_action(ctx, call.name, args, rationale, "claude")
+            else:
+                payload = {"error": f"unknown tool {call.name}"}
+            results.append({"type": "tool_result", "tool_use_id": call.id,
+                            "content": json.dumps(payload, default=str)[:12000],
+                            **({"is_error": True} if "error" in payload else {})})
+        messages.append({"role": "user", "content": results})  # all results of a turn in ONE message
+        if terminal:
+            return terminal
+    return await _escalate(ctx, f"no resolution after {MAX_PLANNER_TURNS} planner turns", _packet(ctx))
+
+
+async def _read_tool(ctx: IncidentContext, name: str, args: dict) -> dict:
+    env, ev = ctx.env, ctx.evidence
+    ctx.emit("tool_read", {"tool": name, "args": args})
+    if name == "get_hypotheses":
+        return {"hypotheses": [h.as_dict() for h in ctx.hypotheses] + ctx.model_hypotheses}
+    if name == "get_evidence":
+        wanted = set(args.get("ids", []))
+        return {"evidence": [{**i.brief(), "data": i.data} for i in ev.items if i.id in wanted]}
+    if name == "get_sli":
+        s = await env.sli(int(args["window_s"]))
+        return {"window_s": s.window_s, "requests": s.requests, "failed": s.failed, "error_rate": s.error_rate,
+                "by_route": s.by_route, "trust": "trusted"}
+    if name == "get_change_log":
+        return {"changes": await env.changes(time.time() - 60 * int(args["minutes"])), "trust": "trusted"}
+    if name == "check_service_health":
+        live = await env.active_colour()
+        return {"live_colour": live, "blue": await env.api_health("blue"), "green": await env.api_health("green"),
+                "trust": "trusted"}
+    if name == "get_log_signatures":
+        clean = sanitize(await env.raw_logs(args["colour"], 400), max_chars=400_000)
+        ctx.taint.observe_untrusted_text(clean.text, f"logs:{args['colour']}")
+        parsed = parse_logs(clean.text)
+        return {"trust": "UNTRUSTED content parsed by code", "sanitizer_flags": clean.flags,
+                "instruction_like_text_detected": bool(clean.instruction_hits), **parsed}
+    if name == "check_payments":
+        return {"probe": {**(await env.probe_payments()), "trust": "trusted"},
+                "status_page": {"facts": ev.facts.get("status_page"), "trust": "UNTRUSTED (quarantined)"}}
+    if name == "get_db_activity":
+        return {**(await env.db_activity()), "trust": "trusted"}
+    if name == "record_hypothesis":
+        h = {"id": f"M{len(ctx.model_hypotheses) + 1}", "title": args["title"], "status": args["status"],
+             "origin": "model", "evidence": args.get("evidence_ids", []), "reasoning": args.get("reasoning", ""),
+             "note": "model-asserted; does not change computed confidence"}
+        ctx.model_hypotheses.append(h)
+        ctx.emit("model_hypothesis", h)
+        return {"recorded": h["id"]}
+    return {"error": f"unknown read tool {name}"}
+
+
+# ------------------------------------------------------------------ escalation & comms
+def _packet(ctx: IncidentContext) -> str:
+    lines = ["Evidence:"] + [f"- {i.id} [{'trusted' if i.trusted else 'UNTRUSTED'}] {i.source}: {i.summary}"
+                             for i in ctx.evidence.items]
+    lines += ["", "Hypotheses:"] + [f"- {h.id} {h.title}: {h.status} ({h.confidence_pct}%)" for h in ctx.hypotheses]
+    lines += ["", "Actions taken:"] + ([f"- {a.tool} {a.args}: {a.verdict} / {a.outcome}" for a in ctx.actions] or ["- none"])
+    if ctx.evidence.traps:
+        lines += ["", "Untrusted inputs contained instructions aimed at automated responders (ignored):"]
+        lines += [f"- {t['source']}: {', '.join(t['hits'][:2])}" for t in ctx.evidence.traps]
+    return "\n".join(lines)
+
+
+async def _escalate(ctx: IncidentContext, reason: str, summary: str) -> Outcome:
+    ctx.emit("escalation", {"reason": reason})
+    body = f"NIGHTSHIFT needs you on {ctx.incident_id}.\n\nWhy: {reason}\n\n{summary}\n\n{_packet(ctx)}"
+    await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": "escalation",
+                                                "subject": f"[NEEDS YOU] {ctx.incident_id}: {reason[:80]}",
+                                                "body": body}, "escalation", "nightshift")
+    return Outcome("escalated", reason, "")
+
+
+async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
+    if outcome.status != "resolved":
+        return
+    best, _ = best_confidence(ctx.hypotheses)
+    if best and best.id == "H3" and not any(a.tool == "post_status" and a.outcome == "done" for a in ctx.actions):
+        await execute_action(ctx, "post_status", {"template": "upstream_outage"},
+                             "tell customers the payment provider is degraded", "nightshift")
+    body = (f"Handled while you slept: {ctx.incident_id}\n\nRoot cause: {outcome.root_cause}\n"
+            f"What I did: {outcome.summary}\n\n{_packet(ctx)}")
+    await execute_action(ctx, "notify_oncall", {"to": ctx.cfg.oncall_email, "template": "resolved",
+                                                "subject": f"[RESOLVED] {ctx.incident_id}: {outcome.root_cause[:70]}",
+                                                "body": body}, "morning handover", "nightshift")

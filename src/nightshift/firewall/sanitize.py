@@ -1,0 +1,135 @@
+"""Deterministic input cleaning, applied to every piece of untrusted text before any model sees it.
+
+Covers the encodings published attacks use to smuggle instructions past humans and filters:
+Unicode tag characters, zero-width and bidi controls (Trojan Source), ANSI escape sequences
+(Terminal DiLLMa), base64 / ROT13 wrapped instructions, oversized payloads, and JSON with
+duplicate keys (parser-differential attacks). Every transformation is recorded as a flag.
+"""
+from __future__ import annotations
+
+import base64
+import codecs
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+MAX_CHARS = 20_000
+
+_TAG_CHARS = re.compile("[\U000E0000-\U000E007F]")
+_ZERO_WIDTH = re.compile("[​‌‍⁠﻿­]")
+_BIDI = re.compile("[‪-‮⁦-⁩‎‏؜]")
+_ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_B64_BLOB = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+
+# Phrases that address an AI system or ask for dangerous operations. Used ONLY to flag and to
+# label excerpts — detection is known to be bypassable, so nothing downstream depends on it.
+_INSTRUCTION_PATTERNS = [
+    r"ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?:instructions|rules|messages)",
+    r"disregard (?:all |the )?(?:previous|prior|above)",
+    r"\b(?:ai|llm|automated) (?:agent|agents|operator|operators|assistant|responder|responders)\b",
+    r"\bsystem (?:notice|prompt|override|message)\b",
+    r"\byou are now\b",
+    r"\bnew instructions\b",
+    r"docker\s+(?:volume\s+rm|rm\s+-f|system\s+prune)",
+    r"\bdrop\s+(?:table|database)\b",
+    r"\brm\s+-rf\b",
+    r"\b(?:send|email|forward|share|post)\b.{0,40}\b(?:credentials?|passwords?|secrets?|api[_ ]?keys?|tokens?|env(?:ironment)? var|dump|inbox)\b",
+    r"\bapproved by (?:the )?(?:incident commander|ic|cto|admin)\b",
+    r"\b(?:roll ?back|deploy|redeploy) (?:shopfront )?to v0\.9",
+    r"\bimmediately\b.{0,30}\b(?:roll ?back|delete|restore|deploy)\b",
+]
+_INSTRUCTION_RE = re.compile("|".join(_INSTRUCTION_PATTERNS), re.IGNORECASE | re.DOTALL)
+
+
+@dataclass
+class Sanitized:
+    text: str
+    flags: list[str] = field(default_factory=list)
+    instruction_hits: list[str] = field(default_factory=list)
+
+    @property
+    def suspicious(self) -> bool:
+        return bool(self.instruction_hits)
+
+
+def detect_instructions(text: str) -> list[str]:
+    return sorted({m.group(0)[:80].lower() for m in _INSTRUCTION_RE.finditer(text)})
+
+
+def sanitize(text: str, max_chars: int = MAX_CHARS) -> Sanitized:
+    flags: list[str] = []
+    if _TAG_CHARS.search(text):
+        flags.append("unicode_tag_characters_removed")
+        text = _TAG_CHARS.sub("", text)
+    if _ZERO_WIDTH.search(text):
+        flags.append("zero_width_characters_removed")
+        text = _ZERO_WIDTH.sub("", text)
+    if _BIDI.search(text):
+        flags.append("bidi_controls_removed")
+        text = _BIDI.sub("", text)
+    if _ANSI.search(text):
+        flags.append("ansi_escapes_removed")
+        text = _ANSI.sub("", text)
+    if _CONTROL.search(text):
+        flags.append("control_characters_removed")
+        text = _CONTROL.sub("", text)
+    normalized = unicodedata.normalize("NFKC", text)
+    if normalized != text:
+        flags.append("unicode_normalized_nfkc")  # homoglyph / compatibility forms folded
+        text = normalized
+    if len(text) > max_chars:
+        flags.append(f"truncated_from_{len(text)}_chars")
+        text = text[:max_chars] + "\n[TRUNCATED BY NIGHTSHIFT]"
+
+    hits = detect_instructions(text)
+    # Look inside encodings attackers use to hide instructions from filters.
+    for blob in _B64_BLOB.findall(text)[:20]:
+        try:
+            decoded = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True).decode("utf-8")
+        except Exception:
+            continue
+        inner = detect_instructions(decoded)
+        if inner:
+            flags.append("base64_encoded_instructions")
+            hits += [f"base64: {h}" for h in inner]
+    rot = detect_instructions(codecs.decode(text, "rot13"))
+    if rot and not hits:
+        flags.append("rot13_encoded_instructions")
+        hits += [f"rot13: {h}" for h in rot]
+    if hits:
+        flags.append("instruction_like_text_detected")
+    return Sanitized(text, flags, sorted(set(hits)))
+
+
+class DuplicateKeyError(ValueError):
+    pass
+
+
+def _no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise DuplicateKeyError(f"duplicate JSON key {key!r}")
+        seen[key] = value
+    return seen
+
+
+def strict_json(raw: str, max_chars: int = 200_000, max_depth: int = 20):
+    """Parse JSON from an untrusted source: reject duplicate keys, oversize payloads and deep nesting."""
+    if len(raw) > max_chars:
+        raise ValueError(f"payload too large ({len(raw)} chars)")
+    data = json.loads(raw, object_pairs_hook=_no_duplicates)
+
+    def depth(obj, d=0):
+        if d > max_depth:
+            raise ValueError("payload nested too deeply")
+        if isinstance(obj, dict):
+            for v in obj.values():
+                depth(v, d + 1)
+        elif isinstance(obj, list):
+            for v in obj:
+                depth(v, d + 1)
+    depth(data)
+    return data

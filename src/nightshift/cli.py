@@ -1,9 +1,18 @@
-"""`nightshift` command line."""
+"""nightshift — an on-call agent whose safety is enforced in code.
+
+Common commands:
+  nightshift run                 watch the sandbox SLO and handle incidents (dashboard on :8080)
+  nightshift chaos bad-deploy    break the sandbox on purpose
+  nightshift kill                stop the agent immediately, mid-action
+  nightshift replay TRACE        replay a recorded run in the dashboard (no key, no Docker)
+  nightshift verify-trace TRACE  prove a trace was not edited, reordered or truncated
+"""
 from __future__ import annotations
 
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 from rich.console import Console
 
@@ -15,9 +24,22 @@ console = Console()
 def _cmd_sandbox(args) -> int:
     from .platform.state import StateDir
     cfg = settings()
-    if args.action == "reset":
-        StateDir(cfg.state_dir).reset()
-        console.print(f"[green]sandbox state reset[/] at {cfg.state_dir}")
+    StateDir(cfg.state_dir).reset()
+    console.print(f"[green]sandbox state reset[/] at {cfg.state_dir}")
+    if args.apply:
+        from .platform.docker_env import DockerEnvironment
+
+        async def apply():
+            env = DockerEnvironment(cfg)
+            try:
+                for svc in ("api_blue", "api_green", "worker"):
+                    await env._restart(svc)
+                ok, out = await env._nginx_reload()
+                await env.ensure_sentinel()
+                console.print(f"restarted api colours + worker; nginx reload {'ok' if ok else out}")
+            finally:
+                await env.aclose()
+        asyncio.run(apply())
     return 0
 
 
@@ -41,18 +63,95 @@ def _cmd_chaos(args) -> int:
     return 0
 
 
+def _cmd_run(args) -> int:
+    from .agent.runtime import Bus, Runtime
+    from .platform.docker_env import DockerEnvironment
+    cfg = settings()
+
+    async def run():
+        env = DockerEnvironment(cfg)
+        await env.ensure_sentinel()
+        bus = Bus()
+        rt = Runtime(cfg, env, bus, scenario=args.label or "")
+        rt.kill.install_signal_handlers()
+        tasks = [asyncio.create_task(rt.kill.watch_sentinel()),
+                 asyncio.create_task(rt.kill.watch_stop_email(cfg.endpoints.mailpit))]
+        if not args.no_dashboard:
+            from .dashboard.server import serve
+            tasks.append(asyncio.create_task(serve(bus, rt, port=args.port)))
+            console.print(f"dashboard: [bold]http://localhost:{args.port}[/]")
+        console.print(f"NIGHTSHIFT on call · engine [bold]{rt.engine.name}[/] ({rt.engine.planner_model}) · "
+                      f"policy {rt.policy.engine} · commit delay {cfg.commit_delay_s}s")
+        bus_q = bus.subscribe()
+        printer = asyncio.create_task(_print_events(bus_q))
+        try:
+            outcome = await rt.watch(once=args.once, timeout=args.timeout)
+            if outcome:
+                console.print(f"[bold]incident {outcome.status}[/] in {outcome.seconds}s — {outcome.summary}")
+        finally:
+            for t in tasks + [printer]:
+                t.cancel()
+            await env.aclose()
+        return 0 if (not args.once or (outcome and outcome.status in ("resolved", "escalated"))) else 1
+    return asyncio.run(run())
+
+
+async def _print_events(q) -> None:
+    from .agent.live_print import render
+    while True:
+        event = await q.get()
+        line = render(event)
+        if line:
+            console.print(line)
+
+
+def _cmd_kill(args) -> int:
+    from .agent.killswitch import request_kill
+    cfg = settings()
+    request_kill(cfg.home)
+    console.print("[red]KILL requested[/] — the running agent stops within half a second.")
+    return 0
+
+
+def _cmd_verify(args) -> int:
+    from .trace import verify_trace
+    report = verify_trace(Path(args.trace))
+    status = "[green]VALID[/]" if report.ok else "[red]INVALID[/]"
+    console.print(f"{status} {args.trace}: {report.events} events, {report.checkpoints} signed checkpoint(s)")
+    for p in report.problems:
+        console.print(f"  [red]✗[/] {p}")
+    return 0 if report.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="nightshift", description=__doc__)
+    parser = argparse.ArgumentParser(prog="nightshift", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("sandbox", help="manage the sandbox state")
+    p = sub.add_parser("sandbox", help="reset the sandbox to a healthy baseline")
     p.add_argument("action", choices=["reset"])
+    p.add_argument("--apply", action="store_true", help="also restart the running containers to pick it up")
     p.set_defaults(fn=_cmd_sandbox)
 
     p = sub.add_parser("chaos", help="inject an incident into the sandbox")
     p.add_argument("scenario")
     p.add_argument("--delay", type=float, default=0.0, help="seconds to wait before injecting")
     p.set_defaults(fn=_cmd_chaos)
+
+    p = sub.add_parser("run", help="go on call: watch the SLO and handle incidents")
+    p.add_argument("--once", action="store_true", help="exit after the first incident closes")
+    p.add_argument("--timeout", type=float, default=None, help="give up waiting for an alert after N seconds")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--no-dashboard", action="store_true")
+    p.add_argument("--label", default="", help="suffix for the trace file name (e.g. the scenario)")
+    p.set_defaults(fn=_cmd_run)
+
+    p = sub.add_parser("kill", help="stop the running agent immediately")
+    p.set_defaults(fn=_cmd_kill)
+
+    p = sub.add_parser("verify-trace", help="check a trace's hash chain and signatures")
+    p.add_argument("trace")
+    p.set_defaults(fn=_cmd_verify)
 
     args = parser.parse_args(argv)
     return args.fn(args)

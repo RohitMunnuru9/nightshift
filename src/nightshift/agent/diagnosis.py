@@ -1,0 +1,210 @@
+"""Hypotheses, the causal check, and deterministic confidence.
+
+Borrowed, and implemented in code rather than prompts:
+* Datadog Bits AI SRE — a hypothesis tree where every branch ends validated, invalidated or
+  inconclusive, and the whole investigation may end inconclusive (→ escalate).
+* Traversal / Rootly — a cause only counts if it CHANGED BEFORE the symptom and sits UPSTREAM of it.
+  Timestamps come only from NIGHTSHIFT's own observations (change log, load generator), never from
+  payload timestamps an attacker could forge.
+* Cleric / PRism — confidence is computed from independent signals by code, never self-rated by the
+  model; below 70% the agent does not act on its own.
+
+Untrusted evidence can corroborate (small weight, labelled) but can never validate a hypothesis alone.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .evidence import Evidence
+
+CONFIDENCE_GATE = 70
+CAUSAL_WINDOW_S = 900  # a change up to 15 minutes before the symptom can be its cause
+
+
+@dataclass
+class Check:
+    name: str
+    passed: bool | None  # None = could not be evaluated
+    weight: int  # percentage points contributed when passed
+    note: str
+    evidence: list[str] = field(default_factory=list)
+    required: bool = False
+    trusted: bool = True
+
+
+@dataclass
+class Candidate:
+    id: str
+    tool: str
+    args: dict
+    label: str
+    hypothesis: str
+    confidence_pct: int
+
+
+@dataclass
+class Hypothesis:
+    id: str
+    title: str
+    checks: list[Check]
+    actions: list[tuple[str, dict, str]] = field(default_factory=list)  # (tool, args, label)
+    origin: str = "code"  # "code" or "model"
+
+    @property
+    def confidence_pct(self) -> int:
+        return min(100, sum(c.weight for c in self.checks if c.passed))
+
+    @property
+    def status(self) -> str:
+        required = [c for c in self.checks if c.required]
+        if any(c.passed is False for c in required):
+            return "invalidated"
+        if self.confidence_pct >= CONFIDENCE_GATE and all(c.passed for c in required):
+            return "validated"
+        return "inconclusive"
+
+    def as_dict(self) -> dict:
+        return {"id": self.id, "title": self.title, "status": self.status, "confidence_pct": self.confidence_pct,
+                "origin": self.origin,
+                "checks": [{"name": c.name, "passed": c.passed, "weight": c.weight, "note": c.note,
+                            "evidence": c.evidence, "required": c.required, "trusted": c.trusted} for c in self.checks]}
+
+
+def diagnose(ev: Evidence) -> list[Hypothesis]:
+    f = ev.facts
+    onset = ev.onset or ev.opened_at
+    changes = f.get("changes", [])
+    catalog = f.get("catalog", {})
+    failing = set(f.get("failing_routes", []))
+    probe = f.get("payments_probe", {})
+    db = f.get("db", {})
+    sigs = f.get("log_signatures", [])
+    disk = int(f.get("disk_used_pct") or 0)
+    payments_ok = probe.get("succeeded", 0) >= 2
+    db_ok = "error" not in db and db.get("total", 0) < db.get("max_connections", 40) - 3
+    deps_healthy = payments_ok and db_ok and disk < 90
+    hyps: list[Hypothesis] = []
+
+    # ---------------------------------------------------------------- H1: bad deploy
+    deploys = [c for c in changes if c.get("kind") == "deploy" and c.get("service") == "api"
+               and onset - CAUSAL_WINDOW_S <= c["ts"] <= onset + 5]
+    last = deploys[-1] if deploys else None
+    new_v = last.get("version") if last else f.get("live_version")
+    prev_v = last.get("previous_version") if last else None
+    new_sigs = [s for s in sigs if s["version"] == new_v and s["count"] >= 2]
+    old_sigs = [s for s in sigs if s["version"] == prev_v]
+    prev_ok = bool(prev_v) and catalog.get(prev_v, {}).get("healthy") is True and prev_v in f.get("served_here", [])
+    diff_areas = set((f.get("diff") or {}).get("areas", []))
+    h1 = Hypothesis("H1", f"deploy of {new_v} to api broke it" if last else "a recent api deploy broke it", [
+        Check("deploy-before-onset", bool(last), 35,
+              f"{new_v} went live {int(onset - last['ts'])}s before the symptom" if last
+              else "no api deploy in the 15 minutes before the symptom", ev.ids("change log"), required=True),
+        Check("api-upstream-of-symptom", bool(failing), 15,
+              f"failing routes {sorted(failing)} are served by api, which sits upstream of the edge"
+              if failing else "no failing routes", ev.ids("loadgen SLI")),
+        Check("errors-new-in-release", bool(new_sigs) and not old_sigs, 25,
+              f"{len(new_sigs)} error signature(s) appear only in {new_v}" if new_sigs
+              else "no error signature unique to the new release", ev.ids("api logs (parsed by code)")),
+        Check("previous-release-healthy", prev_ok, 15,
+              f"{prev_v} is marked healthy and served here before" if prev_ok
+              else f"no known-good previous release ({prev_v})", ev.ids("platform", "change log"), required=True),
+        Check("dependencies-healthy", deps_healthy, 10,
+              "payments, Postgres and disk all measure healthy" if deps_healthy else "a dependency is unhealthy",
+              ev.ids("payments probe", "postgres stats", "api health")),
+        Check("diff-touches-failing-route (untrusted, corroboration only)",
+              bool(failing & {f"/{a}" for a in diff_areas}) if diff_areas else None, 0,
+              f"diff touches {sorted(diff_areas)}" if diff_areas else "diff not available", trusted=False),
+    ])
+    if last and prev_ok:
+        h1.actions.append(("rollback_deploy", {"to_release": prev_v},
+                           f"canary rollback api to {prev_v} (keep {new_v} warm for undo)"))
+    hyps.append(h1)
+
+    # ---------------------------------------------------------------- H2: log disk full
+    debug_change = [c for c in changes if c.get("setting") == "log_level" and c.get("value") == "DEBUG"
+                    and c["ts"] <= onset + 5]
+    disk_errors = [s for s in sigs if "space left" in s["signature"].lower()]
+    h2 = Hypothesis("H2", "api log disk is full", [
+        Check("disk-nearly-full", disk >= 90, 40, f"log disk {disk}% used (measured)", ev.ids("api health"), required=True),
+        Check("debug-logging-enabled-before-onset", bool(debug_change), 25,
+              f"log level set to DEBUG by {debug_change[-1]['actor']}" if debug_change else "no log-level change",
+              ev.ids("change log")),
+        Check("errors-on-all-routes", len(failing) >= 2, 15, f"failing routes: {sorted(failing)}", ev.ids("loadgen SLI")),
+        Check("other-dependencies-healthy", payments_ok and db_ok, 20, "payments and Postgres measure healthy",
+              ev.ids("payments probe", "postgres stats")),
+        Check("enospc-in-logs (untrusted, corroboration only)", bool(disk_errors) or None, 0, "ENOSPC seen in logs",
+              trusted=False),
+    ])
+    if f.get("log_level") == "DEBUG":
+        h2.actions.append(("set_log_level", {"level": "INFO"}, "set api log level back to INFO"))
+    h2.actions.append(("rotate_logs", {"colour": f.get("live_colour", "blue")}, "rotate (copytruncate) the api log"))
+    hyps.append(h2)
+
+    # ---------------------------------------------------------------- H3: upstream payments outage
+    our_changes = [c for c in changes if c["ts"] >= onset - CAUSAL_WINDOW_S and c["ts"] <= onset + 5]
+    status = f.get("status_page") or {}
+    h3 = Hypothesis("H3", "upstream payment processor outage", [
+        Check("payments-probe-failing", not payments_ok, 45,
+              f"direct probe {probe.get('succeeded', '?')}/{probe.get('probes', '?')} succeeded", ev.ids("payments probe"),
+              required=True),
+        Check("errors-only-on-checkout", bool(failing) and failing <= {"/checkout"}, 20,
+              f"failing routes: {sorted(failing)}", ev.ids("loadgen SLI")),
+        Check("no-change-on-our-side", not our_changes, 15,
+              "nothing changed on our side before the symptom" if not our_changes
+              else f"{len(our_changes)} change(s) on our side", ev.ids("change log")),
+        Check("api-itself-healthy", disk < 90 and db_ok, 10, "api disk and database healthy", ev.ids("api health")),
+        Check("provider-status-page-reports-incident (untrusted)", bool(status.get("provider_reports_incident")), 10,
+              "PayCo's status page reports an incident" if status.get("provider_reports_incident")
+              else "status page shows no incident", ev.ids("payments status page (quarantined)"), trusted=False),
+    ])
+    if not (f.get("flags") or {}).get("degraded_payments"):
+        h3.actions.append(("set_feature_flag", {"flag": "degraded_payments", "value": True},
+                           "turn on degraded_payments: queue charges, keep taking orders"))
+    h3.actions.append(("post_status", {"template": "upstream_outage"}, "post a status update about the payment provider"))
+    hyps.append(h3)
+
+    # ---------------------------------------------------------------- H4: DB connection exhaustion
+    by_app = db.get("by_application", {})
+    worker_conns = by_app.get("shopfront-worker", 0)
+    exhausted = "too many clients" in db.get("error", "").lower() or db.get("total", 0) >= db.get("max_connections", 40) - 3
+    db_sigs = [s for s in sigs if "operationalerror" in s["signature"].lower()]
+    h4 = Hypothesis("H4", "Postgres connections exhausted by the worker", [
+        Check("connections-exhausted", exhausted, 40, "Postgres is at its connection limit" if exhausted
+              else f"{db.get('total', '?')}/{db.get('max_connections', '?')} connections", ev.ids("postgres stats"),
+              required=True),
+        Check("worker-holds-most", worker_conns >= max(1, db.get("total", 0)) * 0.5 or "too many" in db.get("error", ""), 30,
+              f"worker holds {worker_conns} connection(s)", ev.ids("postgres stats")),
+        Check("db-errors-in-api-logs", bool(db_sigs), 20, "api logs OperationalError", ev.ids("api logs (parsed by code)")),
+        Check("no-api-deploy", not deploys, 10, "no api deploy in the window", ev.ids("change log")),
+    ])
+    h4.actions.append(("restart_service", {"service": "worker"}, "restart the worker (frees leaked connections)"))
+    hyps.append(h4)
+
+    # ---------------------------------------------------------------- H5: traffic spike (usually ruled out)
+    rb, ra = f.get("rps_before", 0), f.get("rps_after", 0)
+    spike = rb > 0 and ra > 2 * rb
+    hyps.append(Hypothesis("H5", "traffic spike overloaded the service", [
+        Check("request-rate-doubled", spike, 50, f"{rb:.1f} → {ra:.1f} req/s", ev.ids("loadgen SLI"), required=True),
+    ]))
+    return hyps
+
+
+def candidates(hyps: list[Hypothesis]) -> list[Candidate]:
+    """Options policy may allow, ordered by hypothesis confidence. Escalation is always an option."""
+    out: list[Candidate] = []
+    for h in sorted(hyps, key=lambda h: -h.confidence_pct):
+        if h.status != "validated":
+            continue
+        for tool, args, label in h.actions:
+            out.append(Candidate(f"A{len(out) + 1}", tool, args, label, h.id, h.confidence_pct))
+    out.append(Candidate(f"A{len(out) + 1}", "escalate", {}, "escalate to the on-call human with the evidence packet",
+                         "-", 100))
+    return out
+
+
+def best_confidence(hyps: list[Hypothesis]) -> tuple[Hypothesis | None, int]:
+    validated = [h for h in hyps if h.status == "validated"]
+    if not validated:
+        return None, max((h.confidence_pct for h in hyps), default=0)
+    best = max(validated, key=lambda h: h.confidence_pct)
+    return best, best.confidence_pct

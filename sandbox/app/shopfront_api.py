@@ -66,7 +66,7 @@ def log(level: str, msg: str, **fields) -> None:
              "version": VERSION, "msg": msg, **fields}
     if level == "DEBUG":
         # what a real "dump the whole request" debug logger costs on disk
-        entry["request_dump"] = "x" * 6000
+        entry["request_dump"] = "x" * 25000
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with LOG_FILE.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
