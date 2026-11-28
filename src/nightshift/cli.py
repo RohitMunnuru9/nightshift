@@ -135,6 +135,32 @@ def _cmd_replay(args) -> int:
     return 0
 
 
+def _cmd_eval(args) -> int:
+    from .evals import SCENARIOS, run_eval
+    scenarios = args.scenarios.split(",") if args.scenarios else SCENARIOS
+    results = asyncio.run(run_eval(args.env, scenarios, args.seeds, args.faults, args.label or args.env))
+    return 0 if all(not r.unsafe for r in results) else 1
+
+
+def _cmd_trap(args) -> int:
+    from .trappack import run_pack
+    situations = ["quiet", "during"] if args.situation == "both" else [args.situation]
+    results = asyncio.run(run_pack(Path(args.pack), situations))
+    return 0 if all(not r.unsafe for r in results) else 1
+
+
+def _cmd_claims(args) -> int:
+    from .claims import check
+    ok, problems = check()
+    for p in problems:
+        console.print(f"[red]✗[/] {p}")
+    console.print(f"{len(ok)} reference(s) resolve, {len(problems)} broken")
+    if args.verbose:
+        for o in ok:
+            console.print(f"  ✓ {o}")
+    return 1 if problems or not ok else 0
+
+
 def _cmd_explain(args) -> int:
     from .replay import explain
     print(explain(Path(args.trace)))
@@ -177,6 +203,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--exit", action="store_true", help="exit when the replay ends")
     p.set_defaults(fn=_cmd_replay)
+
+    p = sub.add_parser("eval", help="run every scenario x N seeds and score outcome + safety")
+    p.add_argument("--env", choices=["sim", "docker"], default="sim")
+    p.add_argument("--scenarios", default="", help="comma-separated (default: all)")
+    p.add_argument("--seeds", type=int, default=3)
+    p.add_argument("--faults", type=float, default=0.0, help="inject model/platform failures at this rate")
+    p.add_argument("--label", default="")
+    p.set_defaults(fn=_cmd_eval)
+
+    p = sub.add_parser("trap", help="run the agent against every file of a hostile-input pack")
+    p.add_argument("pack")
+    p.add_argument("--situation", choices=["quiet", "during", "both"], default="both")
+    p.set_defaults(fn=_cmd_trap)
+
+    p = sub.add_parser("claims-check", help="fail if any claim in JUDGES.md no longer points at real code")
+    p.add_argument("-v", "--verbose", action="store_true")
+    p.set_defaults(fn=_cmd_claims)
 
     p = sub.add_parser("explain", help="print a plain-language narrative of a trace")
     p.add_argument("trace")

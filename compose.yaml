@@ -102,5 +102,58 @@ services:
     image: axllent/mailpit:latest
     ports: ["8025:8025", "1025:1025"]
 
+  # ---------------------------------------------------------------- the agent (optional: `--profile agent`)
+  # Runs NIGHTSHIFT itself in a container, so a judge needs nothing but Docker.
+  nightshift:
+    profiles: ["agent"]
+    build: .
+    image: nightshift-agent:local
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NS_NGINX_URL: http://nginx
+      NS_API_BLUE_URL: http://api_blue:8000
+      NS_API_GREEN_URL: http://api_green:8000
+      NS_PAYMENTS_URL: http://payments:8000
+      NS_LOADGEN_URL: http://loadgen:8000
+      NS_MAILPIT_URL: http://mailpit:8025
+      NS_SMTP_HOST: mailpit
+      NS_POSTGRES_DSN: postgresql://shopfront:shopfront@postgres:5432/shopfront
+      NS_STATE_DIR: /app/.sandbox-state
+      NS_HOME: /app/.nightshift
+      OLLAMA_URL: ${OLLAMA_URL_FROM_DOCKER:-http://host.docker.internal:11434}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+      - ./.sandbox-state:/app/.sandbox-state
+      - ./traces:/app/traces
+      - ./incidents:/app/incidents
+      - ./.nightshift:/app/.nightshift
+    ports: ["8765:8765"]
+    depends_on:
+      loadgen: { condition: service_started }
+
+  # ---------------------------------------------------------------- local model (optional: `--profile ollama`)
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    volumes: [ollama:/root/.ollama]
+    ports: ["11434:11434"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 30
+  ollama-pull:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    environment: { OLLAMA_HOST: "ollama:11434" }
+    entrypoint: ["ollama", "pull", "qwen2.5:3b"]
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
+
 volumes:
   pgdata:
+  ollama:

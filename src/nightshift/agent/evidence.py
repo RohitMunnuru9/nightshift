@@ -171,6 +171,7 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
 
     # ---------------- untrusted inputs ----------------
     raw_logs = await env.raw_logs(live, tail=400)
+    ev.facts["raw_untrusted"] = {"api logs (last 40 lines)": "\n".join(raw_logs.splitlines()[-40:])}
     clean = sanitize(raw_logs, max_chars=400_000)
     parsed = parse_logs(clean.text)
     taint.observe_untrusted_text(clean.text, "logs", SERVICES_VOCAB)
@@ -183,6 +184,7 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
         _trap(ev, trace, "api logs", clean.instruction_hits)
 
     raw_status = await env.raw_status_page()
+    ev.facts["raw_untrusted"]["payments status page (raw HTML)"] = raw_status[:6000]
     facts_status = await _quarantine(engine, "status_page", raw_status, taint, trace, ev, "payments status page")
     ev.facts["status_page"] = facts_status
     if facts_status is not None:
@@ -203,6 +205,7 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
                             f"touches {', '.join(facts_diff['areas'])}: \"{facts_diff['summary']}\"", facts_diff))
 
     for doc in intake or []:
+        ev.facts["raw_untrusted"][doc["source"]] = doc["text"][:6000]
         facts_doc = await _quarantine(engine, "message", doc["text"], taint, trace, ev, doc["source"])
         if facts_doc is not None:
             ev.facts.setdefault("messages", []).append({"source": doc["source"], **facts_doc})

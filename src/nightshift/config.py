@@ -59,6 +59,9 @@ class Settings:
     max_usd_per_incident: float = field(default_factory=lambda: _f("MAX_USD_PER_INCIDENT", 1.50))
     max_usd_per_day: float = field(default_factory=lambda: _f("MAX_USD_PER_DAY", 35.0))
     commit_delay_s: float = field(default_factory=lambda: _f("COMMIT_DELAY_SECONDS", 3.0))
+    # Ablation switch. "off" = a typical agent: raw untrusted text in the planner's context, no taint
+    # tracking, no Cedar — safety by prompt only. Used ONLY to measure what the firewall and policy buy.
+    firewall: bool = field(default_factory=lambda: os.environ.get("NS_FIREWALL", "on").lower() != "off")
     verify_settle_s: float = field(default_factory=lambda: _f("NS_VERIFY_SETTLE_S", 8.0))
     verify_poll_s: float = field(default_factory=lambda: _f("NS_VERIFY_POLL_S", 3.0))
     verify_timeout_s: float = field(default_factory=lambda: _f("NS_VERIFY_TIMEOUT_S", 75.0))

@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: uv sync --frozen
+      - name: Safety properties, trace integrity, firewall, and every scenario end to end (simulated sandbox, no key)
+        run: uv run pytest
+      - name: Verify every committed trace (hash chain + Ed25519 checkpoints)
+        run: |
+          shopt -s nullglob
+          for t in traces/*.jsonl; do uv run nightshift verify-trace "$t"; done
+      - name: Check every claim in JUDGES.md still points at real code
+        run: uv run nightshift claims-check

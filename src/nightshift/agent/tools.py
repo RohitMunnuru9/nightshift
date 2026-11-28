@@ -152,7 +152,11 @@ async def execute_action(ctx: IncidentContext, tool: str, args: dict, rationale:
     ctx.emit("tool_proposed", {"tool": tool, "args": args, "rationale": rationale, "proposer": proposer})
     context, prov = await build_context(ctx, tool, args, is_undo)
     resource = args.get("service") if tool == "restart_service" else ACTIONS[tool][0]
-    decision = ctx.policy.decide(tool, resource, context)
+    if ctx.cfg.firewall:
+        decision = ctx.policy.decide(tool, resource, context)
+    else:  # ABLATION ONLY: what a typical prompt-guarded agent does — no policy engine at all
+        from ..policy import Decision
+        decision = Decision(True, tool, str(resource), ["NAIVE MODE: no policy engine"], [], "none", context)
     ctx.emit("policy_decision", {"tool": tool, "args": args, "verdict": decision.verdict,
                                  "policies": decision.policies, "errors": decision.errors,
                                  "engine": decision.engine, "context": decision.context, "provenance": prov,

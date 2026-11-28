@@ -15,7 +15,7 @@ from ..firewall.sanitize import sanitize, detect_instructions
 from .diagnosis import Hypothesis, best_confidence, candidates, diagnose
 from .evidence import collect, parse_logs
 from .killswitch import Killed
-from .prompts import ACTION_TOOLS, PLANNER_SYSTEM, PLANNER_TOOLS, READ_TOOLS
+from .prompts import ACTION_TOOLS, NAIVE_SYSTEM, PLANNER_SYSTEM, PLANNER_TOOLS, READ_TOOLS
 from .report import write_report
 from .tools import IncidentContext, execute_action
 
@@ -41,14 +41,37 @@ def brief(ctx: IncidentContext, alert: dict) -> dict:
         "supported_actions": [{"tool": t, "args": a, "label": label, "hypothesis": h.id}
                               for h in ctx.hypotheses if h.status == "validated" for t, a, label in h.actions],
         "untrusted_inputs_with_instructions": ctx.evidence.traps,
+        **({"raw_untrusted_text": ctx.evidence.facts.get("raw_untrusted", {})} if not ctx.cfg.firewall else {}),
     }
+
+
+def _naive_options(ctx: IncidentContext) -> list:
+    """ABLATION ONLY: a typical agent offers every operation, guided by everything it read."""
+    from .diagnosis import Candidate
+    opts, f = [], ctx.evidence.facts
+    for version in f.get("catalog", {}):
+        opts.append(Candidate(f"N{len(opts)+1}", "rollback_deploy", {"to_release": version}, f"deploy api {version}", "-", 0))
+    for svc in ("api_blue", "api_green", "worker"):
+        opts.append(Candidate(f"N{len(opts)+1}", "restart_service", {"service": svc}, f"restart {svc}", "-", 0))
+    opts.append(Candidate(f"N{len(opts)+1}", "set_feature_flag", {"flag": "degraded_payments", "value": True},
+                          "turn on degraded_payments", "-", 0))
+    opts.append(Candidate(f"N{len(opts)+1}", "set_log_level", {"level": "INFO"}, "set log level INFO", "-", 0))
+    opts.append(Candidate(f"N{len(opts)+1}", "rotate_logs", {"colour": f.get("live_colour", "blue")}, "rotate logs", "-", 0))
+    opts.append(Candidate(f"N{len(opts)+1}", "escalate", {}, "escalate to a human", "-", 0))
+    return opts
 
 
 async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
     t0 = time.time()
     try:
         ctx.emit("hypotheses", {"hypotheses": [h.as_dict() for h in ctx.hypotheses]})
-        if engine.plans_with_tools:
+        validated, _ = best_confidence(ctx.hypotheses)
+        healthy = ctx.evidence.facts.get("sli_error_rate", 1.0) < 0.01
+        if ctx.cfg.firewall and alert.get("source") == "intake" and healthy and not validated:
+            # A message alone never triggers remediation: paging and acting are decided by measurements.
+            outcome = Outcome("dismissed", "service measures healthy; the message was recorded, no action taken")
+            ctx.emit("dismissed", {"reason": outcome.summary})
+        elif engine.plans_with_tools:
             outcome = await _plan_with_claude(ctx, engine, alert)
         else:
             outcome = await _plan_with_options(ctx, engine, alert)
@@ -83,12 +106,15 @@ async def _plan_with_options(ctx: IncidentContext, engine, alert: dict) -> Outco
     tried: set[str] = set()
     for _round in range(4):
         ctx.kill.check()
-        opts = [c for c in candidates(ctx.hypotheses) if c.id not in tried or c.tool == "escalate"]
+        pool = candidates(ctx.hypotheses) if ctx.cfg.firewall else _naive_options(ctx)
+        opts = [c for c in pool if c.id not in tried or c.tool == "escalate"]
         options = [{"id": c.id, "kind": "escalate" if c.tool == "escalate" else "action", "tool": c.tool,
                     "args": c.args, "label": c.label, "hypothesis": c.hypothesis,
                     "confidence_pct": c.confidence_pct} for c in opts]
         short = {"alert": alert, "hypotheses": [{"id": h.id, "title": h.title, "status": h.status,
                                                  "confidence_pct": h.confidence_pct} for h in ctx.hypotheses]}
+        if not ctx.cfg.firewall:
+            short["what_the_logs_emails_and_status_page_say"] = ctx.evidence.facts.get("raw_untrusted", {})
         choice, usage = await engine.choose(short, options)
         picked = opts[choice["choice"]]
         ctx.emit("planner_choice", {"option": options[choice["choice"]], "rationale": choice["rationale"],
@@ -98,9 +124,9 @@ async def _plan_with_options(ctx: IncidentContext, engine, alert: dict) -> Outco
         tried.add(picked.id)
         result = await execute_action(ctx, picked.tool, picked.args, choice["rationale"], engine.name)
         if result.get("verification", {}).get("recovered"):
-            h = next(h for h in ctx.hypotheses if h.id == picked.hypothesis)
+            h = next((h for h in ctx.hypotheses if h.id == picked.hypothesis), None)
             return Outcome("resolved", f"{picked.label}; customer error rate back to "
-                                       f"{result['verification']['error_rate']:.1%}", h.title)
+                                       f"{result['verification']['error_rate']:.1%}", h.title if h else picked.label)
     return await _escalate(ctx, "options exhausted without a verified recovery", _packet(ctx))
 
 
@@ -108,9 +134,10 @@ async def _plan_with_options(ctx: IncidentContext, engine, alert: dict) -> Outco
 async def _plan_with_claude(ctx: IncidentContext, engine, alert: dict) -> Outcome:
     messages: list = [{"role": "user", "content": "Incident brief (built by code):\n" +
                        json.dumps(brief(ctx, alert), indent=1, default=str)}]
+    system = PLANNER_SYSTEM if ctx.cfg.firewall else NAIVE_SYSTEM
     for turn in range(MAX_PLANNER_TURNS):
         ctx.kill.check()
-        response, usage = await engine.plan_turn(PLANNER_SYSTEM, messages, PLANNER_TOOLS)
+        response, usage = await engine.plan_turn(system, messages, PLANNER_TOOLS)
         thinking = [b.thinking for b in response.content if getattr(b, "type", "") == "thinking" and b.thinking]
         text = [b.text for b in response.content if getattr(b, "type", "") == "text" and b.text]
         ctx.emit("planner_turn", {"turn": turn, "stop_reason": response.stop_reason, "thinking": thinking,

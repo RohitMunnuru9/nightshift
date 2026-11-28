@@ -42,14 +42,19 @@ class Bus:
 
 
 class Runtime:
-    def __init__(self, cfg, env, bus: Bus, *, scenario: str = ""):
+    def __init__(self, cfg, env, bus: Bus, *, scenario: str = "", faults: float = 0.0):
+        from ..resilience import FaultyEngine, FaultyEnvironment, ResilientEngine, ResilientEnvironment
         self.cfg = cfg
-        self.env = env
         self.bus = bus
         self.scenario = scenario
         cfg.home.mkdir(parents=True, exist_ok=True)
         self.meter = CostMeter(cfg.max_usd_per_incident, cfg.max_usd_per_day, cfg.home / "state" / "spend.json")
-        self.engine = make_engine(cfg, self.meter)
+        engine = make_engine(cfg, self.meter)
+        if faults:  # fault injection for evals: the agent's own dependencies fail at this rate
+            engine, env = FaultyEngine(engine, faults), FaultyEnvironment(env, faults)
+        self.raw_env = env
+        self.env = ResilientEnvironment(env, self._retry_note)
+        self.engine = ResilientEngine(engine, self._retry_note)
         self.policy = PolicyEngine()
         self.kill = KillSwitch(cfg.home, self._live)
         self.history: dict = {}
@@ -57,6 +62,10 @@ class Runtime:
         self.suppress_until = 0.0
         self.outcomes: list[dict] = []
         self.autonomy = self._load_autonomy()
+
+    def _retry_note(self, what: str, attempt: int, exc: Exception) -> None:
+        self.bus.publish({"seq": -1, "ts": round(time.time(), 3), "type": "retry", "live": True,
+                          "data": {"call": what, "attempt": attempt, "error": f"{type(exc).__name__}: {exc}"[:200]}})
 
     def _live(self, type_: str, data: dict) -> None:
         self.bus.publish({"seq": -1, "ts": round(time.time(), 3), "type": type_, "data": data, "live": True})
