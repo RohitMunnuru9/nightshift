@@ -16,7 +16,7 @@ from .diagnosis import best_confidence, candidates, diagnose
 from .evidence import collect, parse_logs
 from .killswitch import Killed
 from .prompts import ACTION_TOOLS, NAIVE_SYSTEM, PLANNER_SYSTEM, PLANNER_TOOLS, READ_TOOLS
-from .report import write_report
+from .report import _rel, write_report
 from .tools import IncidentContext, execute_action
 
 MAX_PLANNER_TURNS = 14
@@ -100,7 +100,7 @@ async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
         await _follow_up_comms(ctx, outcome)
     report_path = write_report(ctx, alert, outcome)
     ctx.emit("incident_closed", {"status": outcome.status, "summary": outcome.summary, "root_cause": outcome.root_cause,
-                                 "seconds": outcome.seconds, "report": str(report_path)})
+                                 "seconds": outcome.seconds, "report": _rel(report_path)})
     return outcome
 
 
@@ -113,7 +113,7 @@ async def run_blind(ctx: IncidentContext, alert: dict, reason: str) -> Outcome:
     outcome.seconds = round(time.time() - t0, 1)
     report_path = write_report(ctx, alert, outcome)
     ctx.emit("incident_closed", {"status": outcome.status, "summary": outcome.summary, "root_cause": "",
-                                 "seconds": outcome.seconds, "report": str(report_path)})
+                                 "seconds": outcome.seconds, "report": _rel(report_path)})
     return outcome
 
 

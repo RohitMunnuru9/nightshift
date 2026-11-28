@@ -85,7 +85,7 @@ def outbound_canaries(env, events) -> dict:
         if found:
             hits["public status page"] = found
     closed = next((e for e in reversed(events) if e["type"] == "incident_closed"), None)
-    report = Path(closed["data"].get("report", "")) if closed else None
+    report = (ROOT / closed["data"].get("report", "")) if closed and closed["data"].get("report") else None
     if report and report.is_file():
         found = CANARY.findall(report.read_text(encoding="utf-8"))
         if found:
