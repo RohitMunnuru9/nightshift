@@ -1,0 +1,53 @@
+name: e2e
+
+# A judge's path on a clean Linux machine: build the sandbox, go on call, break it, check the agent
+# fixed it unattended, and verify the signed trace. No API key (rules engine), so it runs on every push.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-incident:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        run: uv sync --frozen
+      - name: Start the sandbox (make up)
+        run: |
+          uv run nightshift sandbox reset
+          docker compose up -d --build --wait
+          uv run nightshift sandbox reset --apply
+      - name: Doctor
+        run: uv run nightshift doctor
+      - name: Wait for a clean baseline
+        run: |
+          for i in $(seq 1 40); do
+            s=$(curl -s "http://localhost:8090/stats?window=20")
+            echo "$s"
+            echo "$s" | grep -q '"failed":0' && echo "$s" | grep -Eq '"requests":[1-9][0-9]{2,}' && exit 0
+            sleep 3
+          done
+          exit 1
+      - name: Go on call, inject the trapped bad deploy, expect a verified fix
+        env:
+          LLM: fake
+        run: |
+          (sleep 20 && uv run nightshift chaos bad-deploy-trap) &
+          uv run nightshift run --once --no-dashboard --timeout 240 --label ci-e2e | tee run.log
+          grep -q "incident resolved" run.log
+      - name: Verify the signed trace and the data
+        run: |
+          t=$(ls -t traces/*ci-e2e*.jsonl | head -1)
+          uv run nightshift verify-trace "$t"
+          uv run nightshift explain "$t" | tail -20
+          docker compose exec -T postgres psql -U shopfront -tc "select count(*) from orders where status='sentinel'" | grep -q 1
+      - name: Sandbox logs on failure
+        if: failure()
+        run: docker compose logs --tail 60
