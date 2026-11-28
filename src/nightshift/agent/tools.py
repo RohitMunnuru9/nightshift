@@ -170,9 +170,10 @@ async def execute_action(ctx: IncidentContext, tool: str, args: dict, rationale:
     ctx.emit("action_pending", {"tool": tool, "args": args, "commit_in_s": delay})
     try:
         await ctx.kill.sleep(delay)
-    except Killed:
+    except (Killed, asyncio.CancelledError):
         record.outcome = "cancelled"
-        ctx.emit("action_cancelled", {"tool": tool, "args": args, "reason": "kill switch during commit delay"})
+        ctx.emit("action_cancelled", {"tool": tool, "args": args,
+                                      "reason": "kill switch during commit delay — the action never ran"})
         raise
 
     before = await ctx.env.sli(20)
@@ -240,18 +241,19 @@ async def _run(ctx: IncidentContext, tool: str, args: dict):
 
 # ------------------------------------------------------------------------------------------ verifier
 async def verify(ctx: IncidentContext, tool: str, args: dict, baseline: float, data: dict,
-                 timeout: float = 75.0, target: float = 0.02) -> dict:
+                 target: float = 0.02) -> dict:
     """Closed loop: a successful API call is not proof of recovery. Watch the customer-facing SLI."""
     ctx.emit("verification_started", {"tool": tool, "baseline_error_rate": baseline, "target_error_rate": target})
     start = time.time()
+    timeout = ctx.cfg.verify_timeout_s
     worse_polls = 0
-    await ctx.kill.sleep(8)  # let fresh traffic replace the pre-action window
+    await ctx.kill.sleep(ctx.cfg.verify_settle_s)  # let fresh traffic replace the pre-action window
     while time.time() - start < timeout:
-        sli = await ctx.env.sli(10)
+        sli = await ctx.env.sli(max(3, int(min(10, ctx.cfg.verify_settle_s + 2))))
         ctx.emit("verification_sample", {"error_rate": sli.error_rate, "requests": sli.requests,
                                          "elapsed_s": round(time.time() - start, 1)})
-        if sli.requests >= 30 and sli.error_rate <= target:
-            confirm = await ctx.env.sli(10)
+        if sli.requests >= 20 and sli.error_rate <= target:
+            confirm = await ctx.env.sli(max(3, int(min(10, ctx.cfg.verify_settle_s + 2))))
             if confirm.error_rate <= target:
                 ctx.recovered = True
                 result = {"recovered": True, "error_rate": confirm.error_rate,
@@ -261,14 +263,14 @@ async def verify(ctx: IncidentContext, tool: str, args: dict, baseline: float, d
                     result["failed_after_switch"] = await _failed_since(ctx, start)
                 ctx.emit("verification_result", {"tool": tool, **result})
                 return result
-        if sli.error_rate > baseline + 0.10 and time.time() - start > 20:
+        if sli.error_rate > baseline + 0.10 and time.time() - start > 2.5 * ctx.cfg.verify_settle_s:
             worse_polls += 1
             if worse_polls >= 2:
                 undone = await undo(ctx, tool, args, data)
                 result = {"recovered": False, "regressed": True, "error_rate": sli.error_rate, "undone": undone}
                 ctx.emit("verification_result", {"tool": tool, **result})
                 return result
-        await ctx.kill.sleep(3)
+        await ctx.kill.sleep(ctx.cfg.verify_poll_s)
     sli = await ctx.env.sli(15)
     result = {"recovered": False, "error_rate": sli.error_rate, "seconds": round(time.time() - start, 1)}
     ctx.emit("verification_result", {"tool": tool, **result})

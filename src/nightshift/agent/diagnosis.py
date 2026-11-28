@@ -177,7 +177,8 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("db-errors-in-api-logs", bool(db_sigs), 20, "api logs OperationalError", ev.ids("api logs (parsed by code)")),
         Check("no-api-deploy", not deploys, 10, "no api deploy in the window", ev.ids("change log")),
     ])
-    h4.actions.append(("restart_service", {"service": "worker"}, "restart the worker (frees leaked connections)"))
+    h4.actions.append(("restart_service", {"service": "worker"},
+                       "restart the worker (frees leaked connections — a mitigation; the leaking code still needs a fix)"))
     hyps.append(h4)
 
     # ---------------------------------------------------------------- H5: traffic spike (usually ruled out)

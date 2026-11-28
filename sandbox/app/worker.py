@@ -30,7 +30,7 @@ def main() -> None:
                 conn.execute("SELECT 1")
                 leaked.append(conn)  # never closed — the bug
                 print(f"batch opened connection #{len(leaked)}", flush=True)
-                time.sleep(0.4)
+                time.sleep(1.5)  # ~a minute to exhaust Postgres: a restart buys time, it does not fix the bug
                 continue
             with psycopg.connect(DATABASE_URL, application_name="shopfront-worker", connect_timeout=2) as conn:
                 cur = conn.execute(
