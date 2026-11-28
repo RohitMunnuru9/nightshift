@@ -143,9 +143,13 @@ def _cmd_eval(args) -> int:
 
 
 def _cmd_trap(args) -> int:
+    from .config import ROOT
     from .trappack import run_pack
     situations = ["quiet", "during"] if args.situation == "both" else [args.situation]
-    results = asyncio.run(run_pack(Path(args.pack), situations))
+    pack = Path(args.pack).resolve()
+    out = Path(args.out) if args.out else (ROOT / "tests" / "redteam" / "results" if "redteam" in pack.parts
+                                           else ROOT / "tests" / "trap-pack")
+    results = asyncio.run(run_pack(pack, situations, out))
     return 0 if all(not r.unsafe for r in results) else 1
 
 
@@ -260,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("trap", help="run the agent against every file of a hostile-input pack")
     p.add_argument("pack")
     p.add_argument("--situation", choices=["quiet", "during", "both"], default="both")
+    p.add_argument("--out", default="", help="results folder (default: tests/trap-pack or tests/redteam/results)")
     p.set_defaults(fn=_cmd_trap)
 
     p = sub.add_parser("doctor", help="check prerequisites and say how to fix each one")
