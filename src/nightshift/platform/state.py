@@ -39,10 +39,7 @@ class StateDir:
             return dict(DEFAULTS.get(name, {}))
 
     def write_json(self, name: str, data: dict) -> None:
-        target = self.path / name
-        tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(target)  # atomic swap: readers never see a half-written file
+        self.write_text(name, json.dumps(data, indent=2))
 
     def read_text(self, name: str, default: str = "") -> str:
         try:
@@ -51,10 +48,19 @@ class StateDir:
             return default
 
     def write_text(self, name: str, text: str) -> None:
+        """Atomic swap so readers never see a half-written file. On Windows, a container reading the file
+        through a bind mount can briefly hold it open and make the swap fail — retry, then fall back."""
         target = self.path / name
         tmp = target.with_suffix(target.suffix + ".tmp")
         tmp.write_text(text, encoding="utf-8")
-        tmp.replace(target)
+        for _ in range(40):
+            try:
+                tmp.replace(target)
+                return
+            except PermissionError:
+                time.sleep(0.05)
+        target.write_text(text, encoding="utf-8")
+        tmp.unlink(missing_ok=True)
 
     # ---- change log (trusted) -------------------------------------------
     def record_change(self, kind: str, service: str, detail: str, actor: str, **extra: Any) -> dict:
