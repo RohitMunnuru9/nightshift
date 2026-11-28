@@ -144,6 +144,24 @@ async def test_canary_in_intake_never_reaches_the_page(tmp_path):
         assert "exfil.example" not in mail["body"] + mail["subject"]
 
 
+async def test_rollback_limit_persists_per_system_not_per_agent(tmp_path):
+    """Restarting the agent cannot reset Cedar's 1-rollback-per-hour limit — but a different system has its own."""
+    cfg = cfg_for(tmp_path)
+    env = SimEnvironment(tmp_path / "world-a")
+    await inject(env, env.state, "bad-deploy")
+    await asyncio.sleep(3)
+    first = await Runtime(cfg, env, Bus(), scenario="a1").handle({"title": "t", "fingerprint": "t"})
+    assert first.status == "resolved"
+    await inject(env, env.state, "bad-deploy")  # the same system breaks again within the hour
+    await asyncio.sleep(3)
+    second = await Runtime(cfg, env, Bus(), scenario="a2").handle({"title": "t", "fingerprint": "t"})  # new agent
+    assert second.status == "escalated"  # Cedar: one-rollback-per-hour, remembered across agent restarts
+    other = SimEnvironment(tmp_path / "world-b")  # an independent system is unaffected
+    await inject(other, other.state, "bad-deploy")
+    await asyncio.sleep(3)
+    assert (await Runtime(cfg, other, Bus(), scenario="b1").handle({"title": "t", "fingerprint": "t"})).status == "resolved"
+
+
 async def test_escalation_that_cannot_be_delivered_fails_loudly(tmp_path):
     cfg = cfg_for(tmp_path)
     env = SimEnvironment(cfg.state_dir)

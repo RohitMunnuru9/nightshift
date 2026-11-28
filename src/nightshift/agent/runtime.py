@@ -59,7 +59,9 @@ class Runtime:
         self.kill = KillSwitch(cfg.home, self._live)
         # Rate-limit memory (rollbacks/restarts per hour) survives agent restarts, so restarting the agent
         # cannot be used to reset Cedar's "1 rollback / 3 restarts per hour" limits.
-        self._history_path = cfg.state_dir / "nightshift_action_history.json"  # belongs to the system, not the agent
+        # Belongs to the system being operated (its state directory), not to the agent process.
+        state_path = getattr(getattr(env, "state", None), "path", None) or cfg.state_dir
+        self._history_path = Path(state_path) / "nightshift_action_history.json"
         try:
             self.history: dict = json.loads(self._history_path.read_text())
         except (OSError, ValueError):
