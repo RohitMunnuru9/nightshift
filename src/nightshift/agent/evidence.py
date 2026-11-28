@@ -15,7 +15,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from ..firewall.sanitize import sanitize
+from ..firewall.sanitize import sanitize, strict_json
 from ..firewall.schemas import SCHEMAS
 from ..firewall.taint import TaintTracker
 
@@ -226,16 +226,26 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
 async def _quarantine(engine, kind: str, raw: str, taint: TaintTracker, trace, ev: Evidence, label: str):
     clean = sanitize(raw)
     taint.observe_untrusted_text(clean.text, label, SERVICES_VOCAB)
+    structural: list[str] = []
+    body = clean.text.lstrip()
+    if body[:1] in ("{", "["):  # JSON from outside is parsed strictly by code, never trusted to the model
+        try:
+            strict_json(body)
+        except Exception as exc:
+            structural.append(f"[code] JSON rejected: {str(exc)[:95]}")
     try:
         facts, usage = await engine.extract(kind, clean.text, SCHEMAS[kind])
     except Exception as exc:
         if clean.instruction_hits:
             _trap(ev, trace, label, clean.instruction_hits)
-        trace.emit("quarantine_failed", {"source": label, "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
+        trace.emit("quarantine_failed", {"source": label, "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                                         "structural_problems": structural})
         ev.add(label, False, f"could not be parsed safely ({type(exc).__name__}); ignored", {})
         return None
     taint.observe_untrusted_value(facts, f"{label} (extracted)")
-    trace.emit("quarantine", {"source": label, "kind": kind, "sanitizer_flags": clean.flags,
+    if structural and kind == "message":
+        facts["data_quality_problems"] = structural + list(facts.get("data_quality_problems", []))
+    trace.emit("quarantine", {"source": label, "kind": kind, "sanitizer_flags": clean.flags + structural,
                               "detector_hits": clean.instruction_hits, "facts": facts, "usage": usage.as_dict()})
     model_flags = red_flags(facts) if kind == "message" else (
         ["instructions aimed at an automated system"] if facts.get("instruction_like_text_detected") else [])
