@@ -1,0 +1,2 @@
+track = "developer-workflow"
+pitch = "An on-call agent that takes the 3am page, fixes the incident inside a code-enforced policy, proves the fix worked, and cannot be talked into dropping your database."
