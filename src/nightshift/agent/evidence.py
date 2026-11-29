@@ -121,7 +121,9 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
     route_window = int(min(60, max(10, time.time() - onset + 2))) if onset else 60
     route_sli = sli if route_window >= 60 else await env.sli(route_window)
     failing = failing_routes(route_sli.by_route)
-    ev.facts.update(sli_error_rate=sli.error_rate, sli_requests=sli.requests, failing_routes=failing,
+    now = await env.sli(10)
+    ev.facts.update(sli_error_rate=sli.error_rate, sli_error_rate_now=now.error_rate if now.requests else sli.error_rate,
+                    sli_requests=sli.requests, failing_routes=failing,
                     failing_routes_window_s=route_window)
     note(ev.add("loadgen SLI", True, f"customer-facing error rate {sli.error_rate:.0%} over the last 60s "
                 f"({sli.failed}/{sli.requests} requests failed); failing routes over the last {route_window}s "

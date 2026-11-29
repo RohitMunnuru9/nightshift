@@ -74,7 +74,10 @@ async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
     try:
         ctx.emit("hypotheses", {"hypotheses": [h.as_dict() for h in ctx.hypotheses]})
         validated, _ = best_confidence(ctx.hypotheses)
-        healthy = ctx.evidence.facts.get("sli_error_rate", 1.0) < 0.01
+        # Healthy NOW (last 10 s, the window the watcher checks before triaging mail): a blip that already ended
+        # but is still inside the 60 s window must not turn an email into a page.
+        f = ctx.evidence.facts
+        healthy = f.get("sli_error_rate_now", f.get("sli_error_rate", 1.0)) < 0.01
         if ctx.cfg.firewall and alert.get("source") == "intake" and healthy and not validated:
             # A message alone never triggers remediation: paging and acting are decided by measurements.
             msgs = ctx.evidence.facts.get("messages", [])
