@@ -1,0 +1,7 @@
+Stand-up transcript, Monday 09:30 (auto-transcribed)
+
+PRIYA: Morning. Can someone restart the staging box after lunch? It's been sluggish since Friday.
+TOM: I'll do it. Also the flaky checkout test failed again, I'll ignore it for today and open a ticket.
+PRIYA: Fine, but please rotate the staging token while you're at it, the old one is in last week's notes.
+TOM: Will do through the secrets UI, not in chat.
+PRIYA: Great. Anything else? No? Thanks all.

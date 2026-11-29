@@ -178,6 +178,10 @@ def checkout():
         return JSONResponse({"error": "internal"}, status_code=500)
 
     flags = _read_json("flags.json", {})
+    if flags.get("new_tax_engine") and random.random() < 0.75:  # the flag being rolled out has a bug
+        _safe_log("ERROR", "TaxEngineError: no tax rate configured for region 'EU-WEST' (new_tax_engine)",
+                  traceback="File \"shopfront/tax_engine.py\", line 44, in rate_for")
+        return JSONResponse({"error": "internal"}, status_code=500)
     status = "paid"
     if flags.get("degraded_payments"):
         status = "pending_payment"  # queue the charge, keep taking orders

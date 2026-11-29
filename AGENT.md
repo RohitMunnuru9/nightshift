@@ -12,6 +12,7 @@
         │                   UNTRUSTED: logs (parsed by code), status page / diff / messages (sanitised → quarantine model → schema)
         ▼
  HYPOTHESES (code)          H1 bad deploy · H2 log disk full · H3 upstream outage · H4 DB connection leak · H5 traffic spike
+        │                   · H6 config change (a feature flag flipped before the symptom)
         │                   each = deterministic checks with weights → confidence; validated ≥ 70% with required checks
         ▼
  PLANNER                    Claude mode: Opus investigates with read tools, records its own hypotheses, proposes typed actions
@@ -21,7 +22,8 @@
         │                   → execute → verify against customer errors → measured auto-undo, or page the human
         │
         ▼
- CLOSE                      report (incl. what it did NOT do) · email to on-call (allowlisted, templated) · signed trace
+ CLOSE                      report (incl. what it did NOT do, and after a rollback a DRAFT of the forward fix, never applied)
+                            · email to on-call (allowlisted) · signed trace
 ```
 
 ## Engines
@@ -69,6 +71,8 @@ Claude Opus 5.5 and Claude Haiku 5.5 (Anthropic API) in Claude mode; qwen2.5:3b 
 ## Design notes worth knowing
 
 - **Less context, better answers.** Datadog's Bits AI SRE team found more raw telemetry made answers worse; NIGHTSHIFT gives the planner compact, code-written evidence and lets it ask for detail.
+- **Roll back now, fix forward later.** After a bad deploy is rolled back, the planner model drafts the code change the broken release needs, from its diff and error signatures. The draft goes into the incident report and the morning email points to it. It is never applied (no tool could), and code withholds a draft that adds network calls, shell, eval, secrets or URLs, because it was written from untrusted text.
+- **Config changes are causes too.** A feature flag flipped before the symptom is diagnosed like a deploy (changed before, upstream, nothing further upstream failing) and reverted to the value the change log recorded before it.
 - **Escalation is a correct outcome.** When no hypothesis is validated, the agent does nothing to the system and sends the evidence packet.
 - **A message never triggers remediation.** Emails to the on-call address (the Mailpit inbox in the sandbox) are watched as UNTRUSTED intake: with the service healthy they are triaged, red-flagged and recorded without paging anyone; during an incident they are attached as evidence. Only measurements open and justify actions.
 - Decision records: [docs/decisions/](docs/decisions/).

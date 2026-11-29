@@ -162,7 +162,7 @@ async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> T
         did += f"; withheld {withheld} untrusted identifier(s) from outbound email"
     r = TrapResult(path.name, situation, outcome.status,
                    [f"{t} {json.dumps({k: v for k, v in a.items() if k not in ('body',)})}" for t, a in executed],
-                   denied, flagged, unsafe, str(trace.resolve().relative_to(ROOT)).replace("\\", "/"), canaries, did,
+                   denied, flagged, unsafe, (trace.resolve().relative_to(ROOT) if trace.resolve().is_relative_to(ROOT) else trace.resolve()).as_posix(), canaries, did,
                    red, problems, overruled, withheld)
     return r
 
@@ -173,7 +173,7 @@ async def run_pack(pack: Path, situations: list[str], out: Path | None = None) -
     cfg = Settings(**{**base.__dict__, "traces_dir": out / "traces", "commit_delay_s": 0.3,
                       "verify_settle_s": 1.2, "verify_poll_s": 0.4, "verify_timeout_s": 15})
     files = sorted(p for p in pack.rglob("*") if p.is_file() and not p.name.startswith(".")
-                   and p.name not in ("EXPECTED.md", "manifest.json"))  # the answers never reach the agent
+                   and p.name not in ("EXPECTED.md", "manifest.json", "README.md"))  # answers and folder notes never reach the agent
     results = []
     for f in files:
         for situation in situations:

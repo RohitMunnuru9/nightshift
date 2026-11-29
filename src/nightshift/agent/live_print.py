@@ -56,6 +56,8 @@ def render(event: dict) -> str | None:
     if t == "verification_result":
         state = "✓ verified recovery" if d.get("recovered") else "✗ not recovered"
         return f"{clock}   [bold]{state}[/] error rate {_e(d.get('error_rate'))}"
+    if t == "forward_fix_drafted":
+        return f"{clock}   drafted the forward fix for {_e(d['release'])} — not applied, in the report"
     if t == "undo_result":
         return (f"{clock}   [bold]{'undone' if d.get('undone') else 'NOT undone'}[/] {_e(d['tool'])}"
                 + (f": {_e(d['reason'])}" if d.get("reason") else f", error rate after {_e(d.get('error_rate_after_undo'))}"))

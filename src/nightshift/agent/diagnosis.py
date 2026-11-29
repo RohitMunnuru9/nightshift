@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..platform.environment import DEPENDS_ON
-from .evidence import Evidence
+from .evidence import FLAG_CATALOG as flag_catalog, Evidence
 
 CONFIDENCE_GATE = 70
 CAUSAL_WINDOW_S = 900  # a change up to 15 minutes before the symptom can be its cause
@@ -248,6 +248,40 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     hyps.append(Hypothesis("H5", "traffic spike overloaded the service", [
         Check("request-rate-doubled", spike, 50, f"{rb:.1f} → {ra:.1f} req/s", ev.ids("loadgen SLI"), required=True),
     ]))
+
+    # ---------------------------------------------------------------- H6: a configuration change broke it
+    # The same causal rule as H1, for config instead of code: a feature flag on the api was flipped before the
+    # symptom (by someone other than NIGHTSHIFT), the api is upstream of it, nothing further upstream fails.
+    flips = [c for c in changes if c.get("kind") == "flag" and c.get("flag") in flag_catalog
+             and onset - CAUSAL_WINDOW_S <= c["ts"] <= onset + 5 and not str(c.get("actor", "")).startswith("nightshift")]
+    flip = flips[-1] if flips else None
+    known_before = bool(flip) and isinstance(flip.get("previous"), bool) and flip.get("previous") != flip.get("value")
+    h6 = Hypothesis("H6", f"flag {flip['flag']} turned {'on' if flip['value'] else 'off'} broke it" if flip
+                    else "a recent configuration change broke it", [
+        Check("flag-change-before-onset", bool(flip), 35,
+              f"{flip['flag']} set to {flip['value']} by {flip.get('actor')} {int(onset - flip['ts'])}s before the symptom"
+              if flip else "no flag change in the 15 minutes before the symptom", ev.ids("change log"), required=True),
+        Check("api-upstream-of-symptom", bool(failing) and upstream_of("api", "edge"), 15,
+              f"failing routes {sorted(failing)} are served by api, where the flag lives" if failing
+              else "no route is failing", ev.ids("loadgen SLI"), required=True),
+        Check("errors-come-from-the-api", live_errors > 0, 20,
+              f"the live api process returned {live_errors} server error(s) in 60s (platform counters)" if live_errors
+              else "the live api process reports no errors", ev.ids("api health")),
+        Check("no-deploy-in-the-window", not deploys, 15,
+              "no api deploy competes as the cause" if not deploys else "an api deploy also happened in the window",
+              ev.ids("change log")),
+        Check("dependencies-healthy", not failing_deps, 10,
+              "nothing the api depends on is failing" if not failing_deps
+              else f"{', '.join(failing_deps)} failing: a cause further upstream than the flag",
+              ev.ids("payments probe", "postgres stats", "api health"), required=True),
+        Check("previous-value-recorded", known_before, 5,
+              f"the change log records the value before the change ({flip.get('previous')})" if known_before
+              else "no recorded previous value to go back to", ev.ids("change log"), required=True),
+    ])
+    if flip and known_before:
+        h6.actions.append(("set_feature_flag", {"flag": flip["flag"], "value": flip["previous"]},
+                           f"revert {flip['flag']} to {flip['previous']} (its value before the change)"))
+    hyps.append(h6)
     return hyps
 
 

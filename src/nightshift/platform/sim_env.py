@@ -51,9 +51,12 @@ class SimEnvironment:
         rates["/checkout"] = max(rates["/checkout"], spec.get("faults", {}).get("checkout_error_rate", 0.0))
         if self.disk_pct >= 97:
             rates = dict.fromkeys(ROUTES, 1.0)
+        flags = self.state.read_json("flags.json")
         pay = self.state.read_json("payments.json")
-        if pay.get("outage") and not self.state.read_json("flags.json").get("degraded_payments"):
+        if pay.get("outage") and not flags.get("degraded_payments"):
             rates["/checkout"] = 1.0
+        if flags.get("new_tax_engine"):  # the bad-flag scenario: the new tax engine fails most checkouts
+            rates["/checkout"] = max(rates["/checkout"], 0.75)
         fault = self.state.read_json("fault.json")
         if fault.get("mystery"):
             rates["/"] = rates["/search"] = 0.6

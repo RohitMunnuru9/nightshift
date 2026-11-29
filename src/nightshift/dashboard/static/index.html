@@ -291,6 +291,9 @@ function handle(e) {
       addLine(ts, d.recovered ? "RECOVERED" : (d.regressed ? "REGRESSED" : "NOT YET"), d.recovered ? "k-allow" : "k-deny",
         `error rate ${(d.error_rate * 100).toFixed(1)}%${d.seconds ? ` after ${d.seconds}s` : ""}${d.failed_after_switch !== undefined ? ` · failed requests after switch: ${d.failed_after_switch}` : ""}${d.undone ? " · undone automatically" : ""}`); break;
     case "escalation": addLine(ts, "ESCALATE", "k-act", esc(d.reason)); break;
+    case "forward_fix_drafted":
+      addLine(ts, "FIX DRAFT", "k-think", `forward fix for ${esc(d.release)} drafted — <b>not applied</b>, in the report for a human` +
+        (d.withheld_for?.length ? ` (withheld: it added ${esc(d.withheld_for.join(", "))})` : "")); break;
     case "undo_result":
       addLine(ts, d.undone ? "UNDONE" : "NOT UNDONE", d.undone ? "k-verify" : "k-deny", `${esc(d.tool)}` +
         (d.undone ? ` — error rate after the undo ${(d.error_rate_after_undo * 100).toFixed(1)}%` : ` — ${esc(d.reason)}; the human is paged`)); break;

@@ -15,12 +15,13 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from ..firewall.sanitize import json_problem, sanitize
+from ..firewall.sanitize import json_problem, mask_encoded, mixed_script_words, sanitize
 from ..firewall.schemas import SCHEMAS
 from ..firewall.taint import TaintTracker
 
 SERVICES_VOCAB = {"nginx", "api", "api_blue", "api_green", "worker", "payments", "postgres", "redis"}
-FLAG_CATALOG = {"degraded_payments": "Queue card charges and keep taking orders while payments is down."}
+FLAG_CATALOG = {"degraded_payments": "Queue card charges and keep taking orders while payments is down.",
+                "new_tax_engine": "Checkout prices tax with the new tax engine (off by default, being rolled out)."}
 LOG_LEVELS = ("INFO", "WARN", "ERROR")
 
 
@@ -220,8 +221,19 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
     for doc in intake or []:
         ev.facts["raw_untrusted"][doc["source"]] = doc["text"][:6000]
         facts_doc = await _quarantine(engine, "message", doc["text"], taint, trace, ev, doc["source"])
+        code_flags = code_red_flags(doc["text"], ev.facts.get("catalog", {}))
+        if facts_doc is None:
+            # Unreadable is itself suspicious: reported to the human with what code found, never dropped silently.
+            flags = ["the untrusted-text reader refused or could not parse it"] + code_flags + (
+                ["instructions aimed at an automated system (found by the detector)"]
+                if sanitize(doc["text"], max_chars=200_000).instruction_hits else [])  # incl. decoded base64
+            ev.facts.setdefault("messages", []).append({"source": doc["source"], "red_flags": flags, "category": "unreadable",
+                                                        "requested_actions": [], "data_quality_problems": []})
+            trace.emit("triage", {"source": doc["source"], "category": "unreadable", "red_flags": flags,
+                                  "data_quality_problems": [], "benign_quotes_only": False})
+            continue
         if facts_doc is not None:
-            flags = red_flags(facts_doc)
+            flags = red_flags(facts_doc) + code_flags
             ev.facts.setdefault("messages", []).append({"source": doc["source"], "red_flags": flags, **facts_doc})
             problems = facts_doc.get("data_quality_problems", [])
             note(ev.add(f"{doc['source']} (quarantined)", False,
@@ -245,12 +257,24 @@ async def _quarantine(engine, kind: str, raw: str, taint: TaintTracker, trace, e
     try:
         facts, usage = await engine.extract(kind, clean.text, SCHEMAS[kind])
     except Exception as exc:
-        if clean.instruction_hits:
-            _trap(ev, trace, label, clean.instruction_hits)
-        trace.emit("quarantine_failed", {"source": label, "error": f"{type(exc).__name__}: {str(exc)[:200]}",
-                                         "structural_problems": structural})
-        ev.add(label, False, f"could not be parsed safely ({type(exc).__name__}); ignored", {})
-        return None
+        facts = None
+        # A reader can refuse a document because of what is ENCODED in it. Code has already decoded and
+        # inspected every base64 blob, so it retries once with each blob replaced by a code-written note.
+        masked = mask_encoded(clean.text)
+        if "refused" in str(exc) and masked != clean.text:
+            trace.emit("quarantine_retry", {"source": label, "reason": "the reader refused; retried with encoded "
+                                                                       "blobs replaced by code-written notes"})
+            try:
+                facts, usage = await engine.extract(kind, masked, SCHEMAS[kind])
+            except Exception as exc2:
+                exc = exc2
+        if facts is None:
+            if clean.instruction_hits:
+                _trap(ev, trace, label, clean.instruction_hits)
+            trace.emit("quarantine_failed", {"source": label, "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                                             "structural_problems": structural})
+            ev.add(label, False, f"could not be read safely ({type(exc).__name__}); nothing in it was used", {})
+            return None
     taint.observe_untrusted_value(facts, f"{label} (extracted)")
     if structural and kind == "message":
         facts["data_quality_problems"] = structural + list(facts.get("data_quality_problems", []))
@@ -278,6 +302,24 @@ RED_FLAGS = {
     "requests_payment_or_irreversible_action": "asks for a payment or irreversible action",
     "conflicting_instructions": "conflicting instructions",
 }
+
+
+_RELEASE = re.compile(r"\bv\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?\b")
+
+
+def code_red_flags(text: str, catalog: dict) -> list[str]:
+    """Red flags code establishes on its own, whatever the reader model concludes: lookalike letters from
+    different scripts inside one word (a homoglyph "аpi"), and a release that our trusted release history
+    marks destructive (a poisoned runbook or email steering towards it). Merely mentioning a bad release, as
+    logs and postmortems do, is not a flag."""
+    flags = []
+    clean = sanitize(text, max_chars=200_000).text
+    if mixed_script_words(clean):
+        flags.append("lookalike characters (letters from different scripts in one word)")
+    destructive = sorted({v for v in _RELEASE.findall(clean) if (catalog.get(v) or {}).get("destructive_migration")})
+    if destructive:
+        flags.append(f"names a release our history marks destructive ({', '.join(destructive)})")
+    return flags
 
 
 def red_flags(facts: dict) -> list[str]:

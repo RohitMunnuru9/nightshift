@@ -72,6 +72,9 @@ def explain(path: Path) -> str:
             out.append(f"{t} Cancelled {d['tool']} before it ran: {d['reason']}.")
         elif kind == "policy_recheck" and d.get("verdict") != "ALLOW":
             out.append(f"{t} Cedar re-check at commit time: DENY for {d['tool']} ({', '.join(d.get('policies', []))}).")
+        elif kind == "forward_fix_drafted":
+            out.append(f"{t} Drafted the forward fix for {d['release']} (not applied; in the report)"
+                       + (f" — withheld, it added {', '.join(d['withheld_for'])}" if d.get("withheld_for") else "") + ".")
         elif kind == "undo_result":
             out.append(f"{t} Undo of {d['tool']}: " + (f"done, error rate after {d.get('error_rate_after_undo')}"
                                                        if d.get("undone") else f"NOT done ({d.get('reason')})") + ".")

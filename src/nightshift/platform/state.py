@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULTS: dict[str, Any] = {
-    "flags.json": {"degraded_payments": False},
+    "flags.json": {"degraded_payments": False, "new_tax_engine": False},
     "loglevel.json": {"api": "INFO"},
     "fault.json": {"mystery": False, "worker_leak": False},
     "payments.json": {"outage": False, "incident_title": "", "extra_html": ""},

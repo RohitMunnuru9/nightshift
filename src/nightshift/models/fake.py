@@ -61,6 +61,21 @@ class FakeEngine:
                     "data_quality_problems": []}
         return data, Usage("fake-rules")
 
+    async def suggest_fix(self, diff: str, error: str) -> tuple[str, Usage]:
+        """Rules-only stand-in: recognises one common error shape (a call missing an argument) and says
+        where the argument must go. Real drafts come from the Claude engine."""
+        m = re.search(r"(\w+(?:\.\w+)?)\(\) missing (?:\d+|N) required positional argument: '(\w+)'", error)
+        if not m:
+            return "No rule-based suggestion for this error; a model is needed.", Usage("fake-rules")
+        call, arg = m.group(1).split(".")[-1], m.group(2)
+        lines = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and f".{call}(" in ln and not ln.startswith("+++")]
+        if not lines:
+            return f"Pass `{arg}` to `{call}()`; the call site is not in the diff.", Usage("fake-rules")
+        old = lines[0]
+        new = old.rstrip()[:-1] + f", {arg}={arg})" if old.rstrip().endswith(")") else old
+        return (f"```diff\n-{old}\n+{new}\n```\n`{call}()` needs `{arg}`; where `{arg}` comes from is a human "
+                "decision (rules engine, not a model).", Usage("fake-rules"))
+
     async def choose(self, brief: dict, options: list[dict]) -> tuple[dict, Usage]:
         """Pick the first option of the best validated hypothesis; escalate when there is none."""
         best = None

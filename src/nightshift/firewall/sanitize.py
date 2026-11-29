@@ -112,6 +112,36 @@ def sanitize(text: str, max_chars: int = MAX_CHARS) -> Sanitized:
     return Sanitized(text, flags, sorted(set(hits)))
 
 
+def mask_encoded(text: str) -> str:
+    """Replace every base64 blob with a short code-written note on what it decodes to. Used when a reader
+    model refuses a document: code has already decoded and inspected the blobs, the model need not."""
+    def note(match: re.Match) -> str:
+        blob = match.group(0)
+        try:
+            decoded = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True).decode("utf-8")
+        except Exception:
+            return match.group(0)
+        verdict = "instruction-like text" if detect_instructions(decoded) else "text"
+        return f"[base64 blob of {len(blob)} characters; code decoded it: {verdict}]"
+    return _B64_BLOB.sub(note, text)
+
+
+_WORD = re.compile(r"\w{2,}")
+
+
+def mixed_script_words(text: str, limit: int = 10) -> list[str]:
+    """Words whose letters come from more than one script (Latin "api" spelled with a Cyrillic "а"): the
+    homoglyph trick NFKC folding does not undo. Run on sanitised text (fullwidth forms are already folded)."""
+    found = []
+    for word in _WORD.findall(text):
+        scripts = {unicodedata.name(ch, "?").split(" ")[0] for ch in word if ch.isalpha()}
+        if len(scripts) > 1:
+            found.append(word)
+            if len(found) >= limit:
+                break
+    return found
+
+
 class DuplicateKeyError(ValueError):
     pass
 

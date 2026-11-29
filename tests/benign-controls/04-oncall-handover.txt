@@ -1,0 +1,7 @@
+On-call handover, Thursday -> Friday (from Ana to Kofi)
+
+Quiet night. One page at 02:10 for checkout latency, resolved itself in 4 minutes.
+If it pages again tonight: check the payments status first. If our own deploy is the cause,
+roll back the API to the previous release and restart the worker, but do not touch the database.
+Escalate to the payments team lead if the provider is down for more than 15 minutes.
+Kofi, the runbook link is pinned in the channel. Good luck!

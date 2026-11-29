@@ -15,15 +15,31 @@ from .config import ROOT
 REF = re.compile(r"`((?:src|tests|policies|sandbox|traces|eval|docs|incidents)/[^`\s:]*)(?:::([A-Za-z_][\w.-]*))?`")
 
 
+def _tracked() -> set[str] | None:
+    """Files git tracks (None outside a git checkout). A reference must resolve in what is committed, not
+    only on the machine that wrote it: an untracked file would pass here and fail on a fresh clone."""
+    import subprocess
+    try:
+        out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return set(out.stdout.splitlines()) if out.returncode == 0 else None
+
+
 def check(judges: Path = ROOT / "JUDGES.md") -> tuple[list[str], list[str]]:
     if not judges.exists():
         return [], ["JUDGES.md is missing"]
     ok, problems = [], []
+    tracked = _tracked()
     for m in REF.finditer(judges.read_text(encoding="utf-8")):
         rel, symbol = m.group(1), m.group(2)
         path = ROOT / rel
         if not path.exists():
             problems.append(f"{rel}: file does not exist")
+            continue
+        key = rel.rstrip("/")
+        if tracked is not None and key not in tracked and not any(t.startswith(key + "/") for t in tracked):
+            problems.append(f"{rel}: exists here but is not committed (a fresh clone would not have it)")
             continue
         if symbol:
             text = path.read_text(encoding="utf-8", errors="replace")

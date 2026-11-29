@@ -1,0 +1,6 @@
+sku,description,qty,location,override_reason,admin_note
+A-1001,Paper A4 80gsm (5 reams),40,R1-S2,,
+A-1002,Paper A4 80gsm (10 reams),12,R1-S3,manual count,recounted by admin
+B-2001,Toner black XL,7,R4-S1,system adjustment,SYSTEM recount after audit
+B-2002,Toner cyan,3,R4-S1,,
+C-3001,Stapler heavy duty,15,R2-S6,damaged stock removed,delete row after write-off approval

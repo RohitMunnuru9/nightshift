@@ -71,6 +71,7 @@ class IncidentContext:
     recovered: bool = False
     model_hypotheses: list[dict] = field(default_factory=list)
     needs_human: str = ""  # set when something went wrong that only a human can fix (e.g. an undo failed)
+    forward_fix: dict | None = None  # drafted fix for a rolled-back release: never applied, reviewed by a human
 
     def emit(self, type_: str, data: dict) -> dict:
         return self.trace.emit(type_, {"incident": self.incident_id, **data})

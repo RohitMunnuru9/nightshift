@@ -8,6 +8,7 @@ Two planning paths share every safety layer:
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -97,6 +98,8 @@ async def run_incident(ctx: IncidentContext, engine, alert: dict) -> Outcome:
         except Exception:
             pass
     outcome.seconds = round(time.time() - t0, 1)
+    if outcome.status == "resolved":
+        await _draft_forward_fix(ctx, engine)
     if outcome.status != "killed":
         await _follow_up_comms(ctx, outcome)
     report_path = write_report(ctx, alert, outcome)
@@ -281,6 +284,34 @@ async def _escalate(ctx: IncidentContext, reason: str, summary: str) -> Outcome:
     return Outcome("failed", f"escalation needed ({reason}) but the page to on-call could not be delivered")
 
 
+_RISKY = re.compile(r"subprocess|os\.system|\beval\(|\bexec\(|requests\.|httpx\.|urllib|socket\.|\bcurl\b|\bwget\b|"
+                    r"base64|pickle|chmod|rm -rf|https?://|password|secret|api[_-]?key|token", re.I)
+
+
+async def _draft_forward_fix(ctx: IncidentContext, engine) -> None:
+    """After a bad deploy is rolled back, draft the forward fix for the broken release: the change the next
+    release needs. Never applied by anything (there is no tool that could). It reads untrusted text (the diff,
+    log signatures), so code screens what it adds, and a draft that adds risky constructs is withheld."""
+    rolled_back = any(a.tool == "rollback_deploy" and a.outcome == "done" for a in ctx.actions)
+    h1 = next((h for h in ctx.hypotheses if h.id == "H1" and h.status == "validated"), None)
+    suggest = getattr(engine, "suggest_fix", None)
+    version = (ctx.evidence.facts.get("diff") or {}).get("version")
+    if not (rolled_back and h1 and suggest and version):
+        return
+    try:
+        diff = sanitize(await ctx.env.raw_deploy_diff(version), max_chars=20_000).text
+        sigs = [s["signature"] for s in ctx.evidence.facts.get("log_signatures", []) if s.get("version") == version]
+        text, usage = await suggest(diff, "\n".join(sigs[:3]) or "server errors on /checkout")
+    except Exception as exc:  # a missing draft must never affect the incident
+        ctx.emit("forward_fix_failed", {"release": version, "error": f"{type(exc).__name__}: {exc}"[:200]})
+        return
+    added = [ln for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    risky = sorted({m.group(0).lower() for ln in added for m in _RISKY.finditer(ln)})
+    ctx.forward_fix = {"release": version, "text": "" if risky else text[:6000], "withheld_for": risky}
+    ctx.emit("forward_fix_drafted", {"release": version, "applied": False, "withheld_for": risky,
+                                     "text": "" if risky else text[:6000], "usage": usage.as_dict()})
+
+
 async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
     if outcome.status != "resolved":
         return
@@ -288,8 +319,13 @@ async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
     if best and best.id == "H3" and not any(a.tool == "post_status" and a.outcome == "done" for a in ctx.actions):
         await execute_action(ctx, "post_status", {"template": "upstream_outage"},
                              "tell customers the payment provider is degraded", "nightshift")
+    fix = getattr(ctx, "forward_fix", None)
+    next_step = ""
+    if fix and fix["text"]:
+        next_step = (f"\nNext step for you: {fix['release']} stays rolled back. A draft of the fix it needs is in the "
+                     "incident report (written from the release's diff; not applied; review before use).\n")
     body = (f"Handled while you slept: {ctx.incident_id}\n\nRoot cause: {outcome.root_cause}\n"
-            f"What I did: {outcome.summary}\n\n{_packet(ctx)}")
+            f"What I did: {outcome.summary}\n{next_step}\n{_packet(ctx)}")
     if not await _page(ctx, "resolved", f"[RESOLVED] {ctx.incident_id}: {outcome.root_cause[:70]}", body,
                        "morning handover"):
         outcome.summary += " (the handover email could not be delivered — see the trace)"

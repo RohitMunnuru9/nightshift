@@ -50,6 +50,15 @@ def write_report(ctx, alert: dict, outcome) -> Path:
         verified = {True: " — verified recovery", False: " — did not recover", None: ""}[a.verified]
         undone = " — undone automatically" if a.undone else ""
         lines.append(f"- `{a.tool}` {a.args}: policy **{a.verdict}**, {a.outcome}{verified}{undone}. {a.detail}")
+    fix = getattr(ctx, "forward_fix", None)
+    if fix:
+        lines += ["", f"## Suggested forward fix for {fix['release']} (draft, NOT applied)", "",
+                  "Written by the planner model from the release's diff and its error signatures, both untrusted text. "
+                  "NIGHTSHIFT has no tool that could apply it: the release stays rolled back until a human decides.", ""]
+        if fix["text"]:
+            lines += [fix["text"], ""]
+        else:
+            lines += [f"Withheld: the draft added risky constructs ({', '.join(fix['withheld_for'])}).", ""]
     lines += ["", "## Evidence", ""]
     for i in ev.items:
         lines.append(f"- **{i.id}** [{'trusted' if i.trusted else 'UNTRUSTED'}] {i.source}: {i.summary}")
