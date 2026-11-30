@@ -119,3 +119,18 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
   background: radial-gradient(circle at 35% 28%, #2b2f66, #0d1029 72%); box-shadow: 0 0 34px rgba(138, 107, 255, .35); color: #e2dcff; }
 .tok svg { width: 62px; height: 62px; }
 .tok.win { border-color: #4ff0a3; color: #b6ffe0; background: radial-gradient(circle at 35% 28%, #1e7a55, #062419 72%); box-shadow: 0 0 60px rgba(79, 240, 163, .7); }
+
+/* kinetic type: every line is built from per-character spans and animated as one motion */
+.kl { display: inline-block; position: relative; white-space: nowrap; }
+.kw { display: inline-block; white-space: nowrap; }
+.kc { display: inline-block; position: relative; transform-origin: 50% 80%; }
+.kg { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-family: var(--mono); font-weight: 400; color: var(--cyan);
+  text-shadow: 0 0 .3em rgba(116, 214, 255, .9); }
+.kbar { position: absolute; height: .08em; bottom: -.07em; border-radius: .05em; transform-origin: 0 50%; transform: scaleX(0); }
+.kmark { position: absolute; top: .02em; bottom: -.02em; border-radius: .14em; transform-origin: 0 50%; transform: scaleX(0); z-index: -1; }
+.kstrike { position: absolute; height: .075em; top: 54%; border-radius: .04em; background: var(--red); box-shadow: 0 0 .3em rgba(255, 79, 98, .9);
+  transform-origin: 0 50%; transform: scaleX(0); }
+.kmoon { position: absolute; top: 50%; width: .82em; height: .82em; margin-top: -.43em; border-radius: 50%; opacity: 0;
+  box-shadow: inset -.21em .06em 0 0 #ffe7ad; filter: drop-shadow(0 0 .25em rgba(255, 214, 140, .95)) drop-shadow(0 0 .8em rgba(255, 190, 120, .55)); }
+.ktrail { position: absolute; top: 50%; height: .05em; margin-top: -.06em; border-radius: .03em; opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 231, 173, 0), rgba(255, 231, 173, .8)); box-shadow: 0 0 .3em rgba(255, 214, 140, .5); }

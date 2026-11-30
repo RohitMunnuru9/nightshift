@@ -1,5 +1,5 @@
 // Render the motion-graphics composition frame by frame (deterministic: every frame is window.__render(t)).
-// node render.mjs --comp DIR/index.html --out DIR/frames [--fps 30] [--from 0] [--to END] [--port 9335]
+// node render.mjs --comp DIR/index.html --out DIR/frames [--fps 30] [--from 0] [--to END] [--port 9335] [--profile DIR]
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,7 +11,7 @@ const out = path.resolve(arg("out", "frames"));
 const fps = +arg("fps", 30), port = +arg("port", 9335);
 fs.mkdirSync(out, { recursive: true });
 
-const { proc, cdp } = await openPage({ port, profile: path.join(out, "..", ".render-profile"), width: 1920, height: 1080, scale: 1 });
+const { proc, cdp } = await openPage({ port, profile: path.resolve(arg("profile", path.join(out, "..", ".render-profile"))), width: 1920, height: 1080, scale: 1 });
 await navigate(cdp, pathToFileURL(comp).href);
 const duration = await cdp.eval("window.__ready.then(() => window.DURATION)");
 const times = arg("times", "");
