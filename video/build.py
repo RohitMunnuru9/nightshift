@@ -114,9 +114,9 @@ def timeline(d: list[float], kill_gap: float) -> dict:
         "undo": {"allowAt": rel("undo", 7, 0.18), "worseAt": rel("undo", 7, 0.36), "undoAt": rel("undo", 7, 0.6),
                  "measuredAt": rel("undo", 7, 0.72), "overAt": rel("undo", 7, 0.84)},
         "kill": {"pendingAt": pending_at, "killAt": pending_at + kill_gap},
-        "abl": {"cols": [rel("abl", 9, 0.40), rel("abl", 9, 0.66), rel("abl", 9, 0.82)], "fixedLag": 0.9},
+        "abl": {"cols": [rel("abl", 9, 0.40), rel("abl", 9, 0.60), rel("abl", 9, 0.85)], "fixedLag": 0.9},
         "proof": {"s1": rel("proof", 10, 0.0), "s2": rel("proof", 10, 0.18), "s3": rel("proof", 10, 0.3),
-                  "term": rel("proof", 10, 0.35), "cps": 0},
+                  "term": rel("proof", 10, 0.48), "cps": 0},
         "vo": [[i + 1, round(v, 3), round(v + d[i], 3)] for i, v in enumerate(vo)],
     }
     return tl

@@ -377,7 +377,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     <div class="center lt" id="w-ok" style="top:860px;font-size:32px;color:var(--cyan)">…and Cedar checks again at the moment it runs ✓</div>`;
   $("back-v").innerHTML = `<div class="center hd" id="bk-num" style="top:470px;font-size:220px"></div><div class="center lt" id="bk-sub" style="top:870px;font-size:30px;color:#c9cdf0"></div>`;
   $("done-v").innerHTML = `<div class="center num" id="dn-num" style="top:430px;font-size:190px"></div>
-    <div class="chip" id="dn-note" style="right:80px;top:70px;width:640px;white-space:normal;border-color:rgba(79,240,163,.55)">
+    <div class="chip" id="dn-note" style="right:60px;top:336px;width:640px;white-space:normal;border-color:rgba(79,240,163,.55)">
       <div style="width:52px;height:52px;border-radius:14px;background:#4ff0a3;display:grid;place-items:center;color:#05070f;font-weight:700;font-size:28px;flex:none">✓</div>
       <div><div style="font-family:Consolas;font-size:19px;letter-spacing:.1em;color:#8ff5c4">EMAIL TO ON-CALL · ${esc(F.core.events ? "RESOLVED" : "")}</div><div style="font-size:27px;margin-top:4px">${esc(X.mail.subject.replace(/^\[RESOLVED\] /, "").replace(/ \(deployed.*$/, ""))} broke /checkout: rolled back, verified</div></div></div>
     ${["code fix drafted · never applied", "incident report written", "on-call emailed · nobody paged"].map((s, i) => `<div class="chip" id="dn-c${i}" style="top:690px;left:${[250, 790, 1230][i]}px;font-size:28px"><span class="dot2" style="width:12px;height:12px;border-radius:50%;background:var(--green)"></span>${s}</div>`).join("")}`;
@@ -476,11 +476,14 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     // ⑨ done
     if (beat("done", t, ...BEATS[8].slice(1))) {
       const a = BEATS[8][1];
-      kt(T("done", 1), [{ text: "Fixed in" }, { text: `${C.pageToClosed} seconds.`, cls: "green" }], t, a + 0.1, "rise");
-      kt(T("done", 2), "Nobody woke up.", t, a + 1.2, "moon");
-      html($("dn-num"), `${(C.pageToClosed * ease(t, a + 0.4, 1.6)).toFixed(1)}<span style="font-size:.5em;margin-left:.12em">s</span>`); vis($("dn-num"), t, a + 0.3, { s0: 0.85, dy: 0 });
-      set($("dn-note"), { transform: `translateY(${(-(1 - E.outExpo(clamp((t - (a + 1.6)) / 0.7))) * 220).toFixed(1)}px)`, opacity: clamp((t - (a + 1.6)) * 3).toFixed(3) });
-      for (let i = 0; i < 3; i++) vis($(`dn-c${i}`), t, a + 2.6 + i * 0.45, { dy: 40, blur: 10 });
+      // in the order the voice says it: drafts the fix, report and email, then the time, then "nobody woke up"
+      const v7 = TL.vo[6][1], d7 = TL.vo[6][2] - TL.vo[6][1], rep = v7 + 0.39 * d7, fix = v7 + 0.69 * d7;
+      ktSeq(T("done", 1), [[v7, [{ text: "It drafts the fix," }, { text: "never applies it.", cls: "amber" }]],
+        [rep, "Writes the report. Emails on-call."], [fix, [{ text: "Fixed in" }, { text: `${C.pageToClosed} seconds.`, cls: "green" }]]], t);
+      kt(T("done", 2), "Nobody woke up.", t, v7 + 0.85 * d7, "moon");
+      html($("dn-num"), `${(C.pageToClosed * ease(t, fix + 0.1, 1.4)).toFixed(1)}<span style="font-size:.5em;margin-left:.12em">s</span>`); vis($("dn-num"), t, fix, { s0: 0.85, dy: 0 });
+      set($("dn-note"), { transform: `translateY(${(-(1 - E.outExpo(clamp((t - (rep + 1.2)) / 0.7))) * 220).toFixed(1)}px)`, opacity: clamp((t - (rep + 1.2)) * 3).toFixed(3) });
+      [v7 + 0.4, rep + 0.2, rep + 1.1].forEach((at, i) => vis($(`dn-c${i}`), t, at, { dy: 40, blur: 10 }));
     }
   }, "soft", "soft");
   // canvas: the release falls into the horizon; the heartbeat turns red at the page, calm green after the rollback
