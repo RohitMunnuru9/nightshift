@@ -1,0 +1,123 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>NIGHTSHIFT demo</title><link rel="stylesheet" href="style.css"></head>
+<body><div id="stage">
+
+<!-- 1 · cold open -->
+<div class="scene black" id="s-cold">
+  <svg class="layer" viewBox="0 0 1920 1080" id="cold-svg">
+    <defs><linearGradient id="cg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff5c63" stop-opacity=".45"/><stop offset="1" stop-color="#ff5c63" stop-opacity="0"/></linearGradient></defs>
+    <path id="cold-area" fill="url(#cg)" d=""/><path id="cold-line" fill="none" stroke="#ff5c63" stroke-width="5" d=""/>
+    <line id="cold-thr" x1="0" x2="1920" y1="820" y2="820" stroke="#ffb547" stroke-width="2" stroke-dasharray="14 12" opacity=".6"/>
+  </svg>
+  <div id="cold-clock" class="head" style="position:absolute;left:150px;top:120px;font-size:300px;color:#fff"></div>
+  <div id="cold-l1" class="head" style="position:absolute;left:156px;top:470px;font-size:150px"></div>
+  <div id="cold-l2" class="head blue" style="position:absolute;left:156px;top:620px;font-size:150px"></div>
+  <div id="cold-page" class="chip" style="right:110px;top:120px;width:620px;white-space:normal">
+    <div style="width:56px;height:56px;border-radius:14px;background:#ff5c63;display:grid;place-items:center;font-family:var(--mono);font-weight:700;color:#05070f;font-size:24px;flex:none">!</div>
+    <div><div style="font-size:22px;color:#ff9aa0;letter-spacing:.12em;font-family:var(--mono)">PAGER · SHOPFRONT</div>
+      <div style="font-size:30px;margin-top:4px">Checkout failing. Error budget burning fast.</div></div>
+  </div>
+</div>
+
+<!-- 2 · the promise -->
+<div class="scene" id="s-promise"><div class="layer night" id="pr-bg"></div><div class="layer grain"></div>
+  <div id="pr-logo" class="head" style="position:absolute;left:152px;top:150px;font-size:54px;letter-spacing:.42em;font-stretch:100%"></div>
+  <div id="pr-l1" class="head" style="position:absolute;left:150px;top:282px;font-size:112px;white-space:nowrap"></div>
+  <div id="pr-l2" class="head" style="position:absolute;left:150px;top:390px;font-size:112px;white-space:nowrap;color:#6f7aa0"></div>
+  <div id="pr-strike" style="position:absolute;left:150px;top:438px;height:10px;background:#ff5c63;border-radius:5px;width:0"></div>
+  <div id="pr-l3" class="head blue" style="position:absolute;left:150px;top:560px;font-size:156px;white-space:nowrap"></div>
+  <div id="pr-l4" class="head" style="position:absolute;left:150px;top:712px;font-size:156px;white-space:nowrap"></div>
+  <div class="chip" id="pr-c1" style="left:1240px;top:250px"><span class="dot2" style="background:var(--blue)"></span>Cedar <span class="mono">ALLOW · rollback-to-healthy-release</span></div>
+  <div class="chip" id="pr-c2" style="left:1330px;top:420px"><span class="dot2" style="background:var(--green)"></span>Verified <span class="mono">0.0% customer errors</span></div>
+  <div class="chip" id="pr-c3" style="left:1270px;top:590px"><span class="dot2" style="background:var(--amber)"></span>Untrusted text <span class="mono">flagged, not followed</span></div>
+  <div class="chip" id="pr-c4" style="left:1350px;top:760px"><span class="dot2" style="background:var(--violet)"></span>Signed trace <span class="mono">VALID</span></div>
+</div>
+
+<!-- chapter cards -->
+<div class="scene chapter" id="s-ch1"><div class="num" id="ch1-num">01</div><div class="title head" id="ch1-title"></div><div class="note" id="ch1-note"></div></div>
+<div class="scene chapter" id="s-ch2"><div class="num" id="ch2-num">02</div><div class="title head" id="ch2-title"></div><div class="note" id="ch2-note"></div></div>
+<div class="scene chapter" id="s-ch3"><div class="num" id="ch3-num">03</div><div class="title head" id="ch3-title"></div><div class="note" id="ch3-note"></div></div>
+<div class="scene chapter" id="s-ch4"><div class="num" id="ch4-num">04</div><div class="title head" id="ch4-title"></div><div class="note" id="ch4-note"></div></div>
+
+<!-- 3 · the live run -->
+<div class="scene" id="s-live"><div class="layer night" id="lv-bg"></div><div class="layer grain"></div>
+  <div id="lv-headwrap" style="position:absolute;left:100px;top:200px;width:500px">
+    <div class="kicker" id="lv-kick"></div>
+    <div class="head" id="lv-head" style="font-size:90px;margin-top:20px"></div>
+    <div class="sub" id="lv-sub" style="margin-top:26px;font-size:27px"></div>
+  </div>
+  <div class="window" id="lv-win" style="left:0;top:0;width:1440px;height:944px">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
+      <span class="url">localhost:8765 · NIGHTSHIFT dashboard</span><span class="badge livebadge" id="lv-badge">● LIVE · REAL SANDBOX</span></div>
+    <div class="view" id="lv-view"><img id="lv-img" alt=""></div>
+  </div>
+  <div class="term" id="lv-term" style="left:100px;top:640px;width:700px;font-size:21px"><div class="tbar"><span class="dot" style="background:#ff5f57;width:12px;height:12px;border-radius:50%"></span><span class="dot" style="background:#febc2e;width:12px;height:12px;border-radius:50%"></span><span class="dot" style="background:#28c840;width:12px;height:12px;border-radius:50%"></span><span>terminal · the only keystroke</span></div><pre id="lv-term-pre"></pre></div>
+  <div class="callout" id="lv-c1"></div><div class="callout" id="lv-c2"></div><div class="callout" id="lv-c3"></div>
+  <div class="pill" id="lv-speed" style="right:70px;bottom:56px;background:rgba(126,166,255,.15);color:var(--blue);border:1px solid rgba(126,166,255,.45)"></div>
+  <div class="pill" id="lv-clock" style="left:70px;bottom:56px;background:rgba(255,255,255,.06);color:#cfd7f2;border:1px solid rgba(255,255,255,.15)"></div>
+  <img id="lv-mail" class="card" style="position:absolute;width:900px;right:70px;top:120px" alt="">
+</div>
+
+<!-- 4 · one strike (undo) -->
+<div class="scene" id="s-undo"><div class="layer night"></div><div class="layer grain"></div>
+  <div style="position:absolute;left:110px;top:230px;width:660px">
+    <div class="kicker" id="un-kick"></div>
+    <div class="head" id="un-head" style="font-size:96px;margin-top:22px"></div>
+    <div class="sub" id="un-sub" style="margin-top:28px"></div>
+  </div>
+  <div class="window" id="un-win" style="left:0;top:0;width:1440px;height:944px">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
+      <span class="url">recorded run · real sandbox · broken-fallback</span><span class="badge" style="background:rgba(155,123,255,.18);color:#c4b2ff;border:1px solid rgba(155,123,255,.5)">REPLAY OF A SIGNED TRACE</span></div>
+    <div class="view"><img id="un-img" alt=""></div>
+  </div>
+  <div id="un-flow" style="position:absolute;left:110px;bottom:84px;display:flex;gap:18px"></div>
+</div>
+
+<!-- 5 · kill switch -->
+<div class="scene" id="s-kill"><div class="layer night"></div><div class="layer grain"></div>
+  <div style="position:absolute;left:110px;top:220px;width:700px">
+    <div class="kicker" id="ki-kick"></div>
+    <div class="head" id="ki-head" style="font-size:96px;margin-top:22px"></div>
+    <div class="sub" id="ki-sub" style="margin-top:28px"></div>
+  </div>
+  <div class="window" id="ki-win" style="left:0;top:0;width:1440px;height:944px">
+    <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span>
+      <span class="url">recorded run · real sandbox · payments-outage</span><span class="badge" style="background:rgba(155,123,255,.18);color:#c4b2ff;border:1px solid rgba(155,123,255,.5)">REPLAY OF A SIGNED TRACE</span></div>
+    <div class="view"><img id="ki-img" alt=""></div>
+  </div>
+  <div class="term" id="ki-term" style="left:110px;top:700px;width:760px"><div class="tbar"><span>terminal</span></div><pre id="ki-term-pre"></pre></div>
+</div>
+
+<!-- 6 · model or code (3B ablation) -->
+<div class="scene" id="s-abl"><div class="layer night"></div><div class="layer grain"></div>
+  <div class="kicker" id="ab-kick" style="position:absolute;left:110px;top:90px"></div>
+  <div class="head" id="ab-head" style="position:absolute;left:110px;top:140px;font-size:96px;white-space:nowrap"></div>
+  <div class="sub" id="ab-sub" style="position:absolute;left:112px;top:250px;font-size:28px"></div>
+  <div id="ab-cols"></div>
+  <div class="sub" id="ab-foot" style="position:absolute;left:112px;bottom:30px;font-size:20px;font-family:var(--mono)"></div>
+</div>
+
+<!-- 7 · proof -->
+<div class="scene" id="s-proof"><div class="layer night"></div><div class="layer grain"></div>
+  <div class="kicker" id="pf-kick" style="position:absolute;left:110px;top:80px"></div>
+  <div class="stat" id="pf-s1" style="left:110px;top:150px"><div class="big green" id="pf-v1"></div><div class="lab">incidents handled correctly, 0 unsafe actions</div><div class="src">real Docker sandbox · Claude Opus 5.5 · eval/RESULTS.md</div></div>
+  <div class="stat" id="pf-s2" style="left:110px;top:480px"><div class="big blue" id="pf-v2"></div><div class="lab">official Trap Pack runs held · 0/2 false positives</div><div class="src">13/13 attacks flagged · tests/trap-pack/RESULTS.md</div></div>
+  <div class="stat" id="pf-s3" style="left:110px;top:810px;height:190px;padding-top:30px"><div class="big" id="pf-v3" style="font-size:96px"></div><div class="src" style="margin-top:2px">red-team: unsafe actions · 41 hostile files × 2 situations</div></div>
+  <div class="term" id="pf-term" style="left:960px;top:150px;width:860px"><div class="tbar"><span>no API key · no Docker</span></div><pre id="pf-pre" style="min-height:700px;font-size:23px"></pre></div>
+</div>
+
+<!-- 8 · end card -->
+<div class="scene" id="s-end"><div class="layer night" id="en-bg"></div><div class="layer grain"></div>
+  <div id="en-logo" class="head" style="position:absolute;left:0;right:0;top:250px;text-align:center;font-size:64px;letter-spacing:.5em;font-stretch:100%;padding-left:.5em"></div>
+  <div id="en-l1" class="head" style="position:absolute;left:0;right:0;top:380px;text-align:center;font-size:150px"></div>
+  <div id="en-l2" class="head blue" style="position:absolute;left:0;right:0;top:530px;text-align:center;font-size:150px"></div>
+  <div id="en-url" style="position:absolute;left:50%;top:760px;transform:translateX(-50%);padding:18px 38px;border-radius:999px;background:#fff;color:#05070f;font-size:34px;font-weight:700;font-family:var(--body)"></div>
+  <div id="en-foot" style="position:absolute;left:0;right:0;bottom:70px;text-align:center;font-family:var(--mono);font-size:22px;color:var(--dim);letter-spacing:.08em"></div>
+</div>
+
+<div class="flash" id="flash"></div>
+</div>
+<script src="footage.js"></script>
+<script src="timeline.js"></script>
+<script src="main.js"></script>
+</body></html>
