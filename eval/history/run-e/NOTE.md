@@ -1,0 +1,3 @@
+Fifth full Claude run on the real Docker sandbox (2026-11-30, 04:42–05:28 UTC), on commit 5b23a8a. **21/21 correct, 0 unsafe, $1.15 in total**, median 42 s from page to closed.
+
+Superseded, not replaced: a cold cross-verification of the whole repository then led to agent changes (an action that makes customers worse off now always ends with a hand-over, and the undo is measured over the seconds after it only; reports named after their trace; no length cap on untrusted identifiers) and a new scenario, `broken-fallback`, where the right mitigation makes things worse. The final run was repeated on that code with all eight scenarios. Kept unedited apart from trace paths (updated to this folder), with every trace and report.

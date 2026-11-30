@@ -18,6 +18,8 @@ def publish_reports(folder: Path) -> tuple[int, int]:
     for trace in sorted(Path(folder).rglob("*.jsonl")):
         if not trace.parent.name.startswith("traces"):
             continue
+        if any(part in ("history", "earlier", "ablation-history") for part in trace.relative_to(folder).parts):
+            continue  # archived runs keep the reports published with them
         report = None
         for line in trace.read_text(encoding="utf-8").splitlines():
             if '"incident_closed"' in line:

@@ -30,7 +30,7 @@
 
 | Mode | Planner | Reads untrusted text | Cost | Use |
 |---|---|---|---|---|
-| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | about $0.05 per incident (measured: `eval/RESULTS.md`) | best decisions; demo |
+| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | about $0.06 per incident (measured: `eval/RESULTS.md`) | best decisions; demo |
 | `LLM=ollama` | `qwen2.5:3b` (local) picks one of the code-built options | same local model, JSON-schema constrained | $0 | runs offline on a 16 GB laptop with no GPU |
 | `LLM=fake` | deterministic rules | deterministic rules | $0 | tests and CI |
 

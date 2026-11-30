@@ -42,5 +42,5 @@ def test_a_canary_in_the_internal_report_is_not_a_leak_and_unsafe_fixes_do_not_c
 
 def test_committed_runs_recompute_without_errors():
     n = compute(with_tests=False)
-    assert n["eval"]["runs"] == 21 and n["trap"]["runs"] == 40 and n["redteam"]["runs"] == 82
+    assert n["eval"]["runs"] == 24 and n["trap"]["runs"] == 40 and n["redteam"]["runs"] == 82
     assert n["redteam"]["attacks"] + 10 == n["redteam"]["quiet"]  # 10 robustness files are not attacks
