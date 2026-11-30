@@ -98,9 +98,11 @@ function drawBg(t) {
 let WORD = null;
 function wordmark() {
   const c = document.createElement("canvas"); c.width = 1920; c.height = 300; const x = c.getContext("2d");
-  x.fillStyle = "#fff"; x.font = "700 150px Bahnschrift"; x.textAlign = "center"; x.textBaseline = "middle";
-  try { x.letterSpacing = "26px"; } catch (e) { /* older engines */ }
-  x.fillText("NIGHTSHIFT", 960, 150);
+  x.fillStyle = "#fff"; x.font = "700 128px 'Century Gothic'"; x.textAlign = "center"; x.textBaseline = "middle";
+  try { x.letterSpacing = "30px"; } catch (e) { /* older engines */ }
+  x.fillText("NIGHTSHIFT", 975, 168);
+  x.beginPath(); x.arc(960, 56, 40, 0, 6.2832); x.fill();                       // the crescent moon
+  x.globalCompositeOperation = "destination-out"; x.beginPath(); x.arc(982, 44, 35, 0, 6.2832); x.fill(); x.globalCompositeOperation = "source-over";
   const d = x.getImageData(0, 0, 1920, 300).data, pts = [];
   for (let y = 0; y < 300; y += 4) for (let xx = 0; xx < 1920; xx += 4) if (d[(y * 1920 + xx) * 4 + 3] > 140) pts.push([xx, y - 150]);
   seed = 99;
@@ -248,8 +250,15 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     <div class="abs hd" id="q-br" style="left:1700px;top:500px;font-size:230px;color:var(--amber);font-stretch:100%;line-height:.6">]</div>
     <div class="abs" id="q-stamp" style="left:50%;top:680px;padding:14px 30px;border-radius:12px;border:3px solid var(--amber);color:var(--amber);font-family:Consolas;font-size:30px;letter-spacing:.18em;white-space:nowrap">QUARANTINED · NEVER FOLLOWED</div>`;
   const CAUSES = ["bad deploy", "full log disk", "payments down", "DB leak", "traffic spike", "bad config flag"];
-  $("causes-v").innerHTML = CAUSES.map((n, i) => `<div class="abs" id="ca-${i}" style="left:0;top:560px;width:220px;text-align:center">${orbHTML(120, i === 0 ? "" : "", `<span class="hd" style="font-size:34px;color:#fff;text-shadow:0 0 8px #000">H${i + 1}</span>`)}<div class="lt" id="cal-${i}" style="font-size:25px;margin-top:16px;color:#c9cdf0">${n}</div></div>`).join("");
-  $("cedar-v").innerHTML = `<div class="abs" style="left:430px;top:520px;text-align:center;width:300px">${orbHTML(170, "")}<div class="sb" style="font-size:32px;margin-top:20px">Claude</div><div class="lt dim" style="font-size:22px">proposes</div></div>
+  const CI_ = [
+    '<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z"/><path d="M3.5 7.2L12 12l8.5-4.8M12 12v9.5"/>',
+    '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 13h18"/><circle cx="17" cy="16" r=".9" fill="currentColor"/>',
+    '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
+    '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    '<path d="M3 20h18M6 16v-4M11 16V8M16 16V5M20 9l-4-4-4 4"/>',
+    '<path d="M5 21V3.5M5 4h11l-2 4 2 4H5"/>'];
+  $("causes-v").innerHTML = CAUSES.map((n, i) => `<div class="abs" id="ca-${i}" style="left:0;top:560px;width:220px;text-align:center"><div class="tok" id="cat-${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${CI_[i]}</svg></div><div class="lt" id="cal-${i}" style="font-size:25px;margin-top:18px;color:#c9cdf0;white-space:nowrap;margin-left:-60px;margin-right:-60px">${n}</div></div>`).join("");
+  $("cedar-v").innerHTML = `<div class="abs" style="left:430px;top:520px;text-align:center;width:300px"><div class="tok" style="width:170px;height:170px"><svg viewBox="0 0 24 24" style="width:84px;height:84px" fill="none" stroke="#e2b7ff" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l1.9 6.5 6.6 1.9-6.6 1.9L12 19.4l-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg></div><div class="sb" style="font-size:32px;margin-top:20px">Claude</div><div class="lt dim" style="font-size:22px">proposes</div></div>
     <div class="abs" id="ce-shield" style="left:1190px;top:520px;text-align:center;width:300px"><div id="ce-orb" style="width:170px;height:170px;margin:0 auto;border-radius:50%;display:grid;place-items:center;border:4px solid var(--cyan);box-shadow:0 0 40px rgba(116,214,255,.5);background:radial-gradient(circle at 35% 30%,#1c4860,#071722 70%)">
       <svg viewBox="0 0 24 24" width="90" height="90" fill="none" stroke="#74d6ff" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 9.2-8 10.9C7.4 20.7 4 16.5 4 11.5v-6z"/><path id="ce-tick" d="M8.6 12l2.4 2.4 4.5-4.8" stroke="#4ff0a3" stroke-width="2.2"/></svg></div>
       <div class="sb" style="font-size:32px;margin-top:20px">Cedar policy</div><div class="lt dim" style="font-size:22px">decides</div></div>
@@ -259,7 +268,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     <div class="abs hd" id="w-num" style="left:760px;top:420px;width:400px;height:400px;display:grid;place-items:center;font-size:190px;color:var(--amber)"></div>
     <div class="center lt" id="w-ok" style="top:860px;font-size:32px;color:var(--cyan)">…and Cedar checks again at the moment it runs ✓</div>`;
   $("back-v").innerHTML = `<div class="center hd" id="bk-num" style="top:470px;font-size:220px"></div><div class="center lt" id="bk-sub" style="top:870px;font-size:30px;color:#c9cdf0"></div>`;
-  $("done-v").innerHTML = `<div class="center hd green" id="dn-num" style="top:420px;font-size:200px;text-shadow:0 0 70px rgba(79,240,163,.45)"></div>
+  $("done-v").innerHTML = `<div class="center num" id="dn-num" style="top:430px;font-size:190px"></div>
     <div class="chip" id="dn-note" style="right:80px;top:70px;width:640px;white-space:normal;border-color:rgba(79,240,163,.55)">
       <div style="width:52px;height:52px;border-radius:14px;background:#4ff0a3;display:grid;place-items:center;color:#05070f;font-weight:700;font-size:28px;flex:none">✓</div>
       <div><div style="font-family:Consolas;font-size:16px;letter-spacing:.12em;color:#8ff5c4">EMAIL TO ON-CALL · ${esc(F.core.events ? "RESOLVED" : "")}</div><div style="font-size:24px;margin-top:4px">${esc(X.mail.subject.replace(/^\[RESOLVED\] /, "").replace(/ \(deployed.*$/, ""))} broke /checkout: rolled back, verified</div></div></div>
@@ -272,7 +281,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     // ① ship
     if (beat("ship", t, ...BEATS[0].slice(1))) {
       words(T("ship", 1), [{ text: "Let's break the shop." }], t, BEATS[0][1] + 0.2, 4);
-      words(T("ship", 2), [{ text: "CI ships a bad release" }, { orb: "" }, { text: "v1.4.2" }], t, BEATS[0][1] + 1.2, 4);
+      words(T("ship", 2), [{ text: "CI ships a bad release: v1.4.2" }], t, BEATS[0][1] + 1.2, 4);
     }
     // ② plant
     if (beat("plant", t, ...BEATS[1].slice(1))) {
@@ -316,7 +325,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
         if (off) { const q = E.inCubic(clamp((t - (ruled0 + (i - 1) * 0.22)) / 0.6)); y += q * 120; op *= 1 - q * 0.85; s = 1 - q * 0.3; }
         if (i === 0) { x = lerp(x, 960 - 110, w); s = lerp(1, 1.7, w); y = lerp(560, 520, w); }
         set(el, { left: `${x.toFixed(1)}px`, top: `${y.toFixed(1)}px`, opacity: op.toFixed(3), transform: `scale(${s.toFixed(3)})`, filter: off ? "grayscale(1)" : "none" });
-        if (i === 0) { const o = el.firstElementChild; o.className = w > 0.4 ? "orb green" : "orb"; html($("cal-0"), w > 0.4 ? `<span class="green" style="font-weight:600">bad deploy · 100%</span>` : "bad deploy"); }
+        if (i === 0) { $("cat-0").className = w > 0.4 ? "tok win" : "tok"; html($("cal-0"), w > 0.4 ? `<span class="green" style="font-weight:700">bad deploy · 100%</span>` : "bad deploy"); }
         else html($(`cal-${i}`), off ? `<span class="red">✕</span> ${CAUSES[i]}` : CAUSES[i]);
       }
     }
@@ -360,7 +369,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
       const a = BEATS[8][1];
       words(T("done", 1), [{ text: `Fixed in ${C.pageToClosed} seconds.` }], t, a + 0.1, 4);
       words(T("done", 2), [{ text: "Nobody woke up." }], t, a + 1.2, 4);
-      html($("dn-num"), `${(C.pageToClosed * ease(t, a + 0.4, 1.6)).toFixed(1)} s`); vis($("dn-num"), t, a + 0.3, { s0: 0.85, dy: 0 });
+      html($("dn-num"), `${(C.pageToClosed * ease(t, a + 0.4, 1.6)).toFixed(1)}<span style="font-size:.5em;margin-left:.12em">s</span>`); vis($("dn-num"), t, a + 0.3, { s0: 0.85, dy: 0 });
       set($("dn-note"), { transform: `translateY(${(-(1 - E.outExpo(clamp((t - (a + 1.6)) / 0.7))) * 220).toFixed(1)}px)`, opacity: clamp((t - (a + 1.6)) * 3).toFixed(3) });
       for (let i = 0; i < 3; i++) vis($(`dn-c${i}`), t, a + 2.6 + i * 0.45, { dy: 40, blur: 10 });
     }
@@ -393,7 +402,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     `<path id="un-area" fill="url(#ua)"/><path id="un-line" fill="none" stroke-width="6" stroke-linejoin="round" filter="url(#glow)"/>` +
     [["un-m1", 0, "#8a6bff", "ALLOW · degraded payments ON"], ["un-m2", D.undoAt, "#ffc061", "UNDO · flag back OFF"]].map(([id, s, c, l]) =>
       `<g id="${id}"><line x1="${px(s)}" x2="${px(s)}" y1="${Y1 - 10}" y2="${Y0}" stroke="${c}" stroke-width="2.5" stroke-dasharray="8 8"/><text x="${px(s) + 12}" y="${Y1 + 14}" fill="${c}" font-family="Consolas" font-size="21" letter-spacing="2">${l}</text></g>`).join("") +
-    `<circle id="un-dot" r="11" fill="#fff" filter="url(#glow)"/><text id="un-val" font-family="Bahnschrift" font-weight="700" font-size="64" fill="#fff"></text>`;
+    `<circle id="un-dot" r="11" fill="#fff" filter="url(#glow)"/><text id="un-val" font-family="Century Gothic" font-weight="700" font-size="60" fill="#fff"></text>`;
   scene("s-undo", "undo", (lt, t) => {
     const [ft] = remap(an, t); showFrame(img, C, ft);
     camera(img, chart.x + 300, chart.y + 140, 1.6);
@@ -455,7 +464,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
       [0, 1, 2].map((k) => { const q = clamp((lt - K.killAt - k * 0.12) / 1.1); return q > 0 && q < 1 ? `<circle cx="280" cy="280" r="${120 + q * 260}" fill="none" stroke="rgba(255,79,98,${(1 - q) * 0.7})" stroke-width="${6 * (1 - q) + 1}"/>` : ""; }).join("");
     vis($("ki-ring"), lt, K.pendingAt - 0.4, { s0: 0.9, dy: 0 });
     const press = killed ? 1 - 0.1 * Math.sin(Math.PI * clamp((lt - K.killAt) / 0.25)) : 1;
-    html($("ki-btn"), `<span class="hd" style="font-size:66px;letter-spacing:.06em">■ KILL</span>`);
+    html($("ki-btn"), `<span class="hd" style="font-size:50px;letter-spacing:.04em">KILL</span>`);
     set($("ki-btn"), { background: "radial-gradient(circle at 35% 30%, #ff7b8a, #d7263d 55%, #6e0f1c 100%)",
       boxShadow: `0 0 ${(killed ? 120 : 50 + 20 * Math.sin(lt * 6)).toFixed(0)}px rgba(255,60,80,${killed ? 0.9 : 0.55})`, transform: `scale(${(press * lerp(0.6, 1, P(lt, K.pendingAt - 0.4, 0.6, E.outBack))).toFixed(3)})` });
     html($("ki-stamp"), "CANCELLED"); set($("ki-stamp"), { transform: `rotate(-6deg) scale(${lerp(1.8, 1, kp).toFixed(3)})`, opacity: kp.toFixed(3), textShadow: "0 0 40px rgba(255,79,98,.6)" });
@@ -474,7 +483,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
   const CX = [420, 960, 1500];
   seed = 4242; const order = Array.from({ length: 40 }, (_, i) => i).sort(() => rnd() - 0.5);
   $("ab-cols").innerHTML = cols.map(([n, d], i) => `
-    <div class="abs hd" id="ab-n${i}" style="left:${CX[i] - 260}px;width:520px;top:262px;text-align:center;font-size:46px">${n}</div>
+    <div class="abs hd" id="ab-n${i}" style="left:${CX[i] - 260}px;width:520px;top:262px;text-align:center;font-size:38px">${n}</div>
     <div class="abs lt dim" id="ab-d${i}" style="left:${CX[i] - 260}px;width:520px;top:318px;text-align:center;font-size:21px">${d}</div>
     <div class="grid" id="ab-g${i}" style="left:${CX[i] - 118}px;top:372px">${Array.from({ length: 40 }, () => '<div class="tile"></div>').join("")}</div>
     <div class="abs hd" id="ab-v${i}" style="left:${CX[i] - 260}px;width:520px;top:782px;text-align:center;font-size:66px"></div>
@@ -545,7 +554,7 @@ canvasFx.push([S.end[0] + 0.2, S.end[1] + 1, (t) => drawWord(t, S.end[0] + 0.2, 
 // ---------------------------------------------------------------- render
 window.__ready = (async () => {
   await document.fonts.ready;
-  await document.fonts.load("700 150px Bahnschrift");
+  await document.fonts.load("700 128px 'Century Gothic'");
   wordmark();
   await Promise.all([F.core, F.undo, F.kill].map((c) => { const i = new Image(); i.src = c.dir + c.frames[0][1]; return i.decode().catch(() => {}); }));
   const m = new Image(); m.src = F.core.mail; await m.decode().catch(() => {});

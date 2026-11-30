@@ -1,7 +1,7 @@
 :root {
   --violet: #8a6bff; --magenta: #c56bff; --dawn: #ff8f4a; --cyan: #74d6ff; --green: #4ff0a3; --red: #ff4f62; --amber: #ffc061;
   --text: #f4f5fb; --dim: #8f93b3; --ink: #020309;
-  --light: "Segoe UI Variable Display", "Segoe UI", sans-serif; --head: "Bahnschrift", "Segoe UI", sans-serif; --mono: "Consolas", monospace;
+  --light: "Century Gothic", "Segoe UI Variable Display", sans-serif; --head: "Century Gothic", "Bahnschrift", sans-serif; --mono: "Consolas", monospace;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
@@ -13,23 +13,23 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
 .center { position: absolute; left: 0; right: 0; text-align: center; }
 
 /* type */
-.lt { font-family: var(--light); font-weight: 300; letter-spacing: -.01em; }
-.sb { font-family: var(--light); font-weight: 600; letter-spacing: -.015em; }
-.hd { font-family: var(--head); font-weight: 700; font-stretch: 75%; text-transform: uppercase; letter-spacing: .01em; line-height: .92; }
+.lt { font-family: var(--light); font-weight: 400; letter-spacing: .005em; }
+.sb { font-family: var(--light); font-weight: 700; letter-spacing: -.02em; text-shadow: 0 0 34px rgba(170, 150, 255, .28); }
+.hd { font-family: var(--head); font-weight: 700; text-transform: uppercase; letter-spacing: .02em; line-height: .95; }
+.num { font-family: var(--head); font-weight: 700; letter-spacing: -.02em; line-height: 1; text-transform: none;
+  background: linear-gradient(180deg, #b6ffe0 0%, #4ff0a3 45%, #2bc3d9 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 40px rgba(79, 240, 163, .35)); }
 .mono { font-family: var(--mono); }
 .hud { font-family: var(--mono); font-size: 19px; letter-spacing: .22em; text-transform: uppercase; color: #9aa0c8; }
 .dim { color: var(--dim); } .red { color: var(--red); } .green { color: var(--green); } .violet { color: var(--violet); } .cyan { color: var(--cyan); } .amber { color: var(--amber); } .dawn { color: var(--dawn); }
 .word { display: inline-block; white-space: pre; }
 
-/* the orb: a small glowing planet used between words, like a punctuation mark */
-.orb { display: inline-block; width: .82em; height: .82em; border-radius: 50%; vertical-align: -.1em; margin: 0 .28em;
-  background: radial-gradient(circle at 34% 30%, #ffffff 0, #d9ccff 7%, #8a6bff 32%, #2b148a 60%, #0c0632 78%);
-  box-shadow: 0 0 .3em rgba(160, 120, 255, .95), 0 0 1.1em rgba(120, 80, 255, .55); }
-.orb.red { background: radial-gradient(circle at 34% 30%, #fff 0, #ffd0d5 7%, #ff4f62 34%, #7a0d1c 62%, #22030a 78%);
-  box-shadow: 0 0 .3em rgba(255, 80, 100, .95), 0 0 1.1em rgba(255, 60, 80, .55); }
-.orb.green { background: radial-gradient(circle at 34% 30%, #fff 0, #d6ffe9 7%, #4ff0a3 34%, #0d6b43 62%, #02170e 78%);
-  box-shadow: 0 0 .3em rgba(80, 240, 160, .95), 0 0 1.1em rgba(60, 220, 140, .5); }
-
+/* the night-shift mark: a crescent moon used between words; .green is a check mark for "safe" moments */
+.orb { display: inline-block; position: relative; width: .74em; height: .74em; border-radius: 50%; vertical-align: -.06em; margin: 0 .32em;
+  box-shadow: inset -.19em .05em 0 0 #ffe7ad; filter: drop-shadow(0 0 .22em rgba(255, 214, 140, .85)) drop-shadow(0 0 .7em rgba(255, 190, 120, .4)); }
+.orb.red { box-shadow: inset -.19em .05em 0 0 #ff7d8c; filter: drop-shadow(0 0 .22em rgba(255, 80, 100, .85)); }
+.orb.green { box-shadow: none; background: radial-gradient(circle at 35% 30%, #b9ffdc, #2bd38a 60%, #0d6b43); filter: drop-shadow(0 0 .3em rgba(79, 240, 163, .8)); }
+.orb.green::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font-size: .56em; font-weight: 700; color: #05230f; }
 /* glass panel holding real dashboard footage */
 .glass { position: absolute; border-radius: 26px; overflow: hidden; background: #0a0d1c; transform-origin: 50% 50%;
   box-shadow: 0 0 0 1.5px rgba(176, 156, 255, .38), 0 50px 140px rgba(0, 0, 0, .75), 0 0 90px rgba(120, 90, 255, .28); }
@@ -113,3 +113,9 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
 .mailcard .sub { font-size: 30px; font-weight: 700; margin-top: 10px; line-height: 1.25; }
 .mailcard .ln { font-size: 25px; line-height: 1.38; margin-top: 18px; color: #25283f; }
 .mailcard .ln b { color: #4a2fd6; }
+
+/* icon tokens (replace the generic orbs) */
+.tok { width: 128px; height: 128px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; border: 2.5px solid rgba(190, 175, 255, .55);
+  background: radial-gradient(circle at 35% 28%, #2b2f66, #0d1029 72%); box-shadow: 0 0 34px rgba(138, 107, 255, .35); color: #e2dcff; }
+.tok svg { width: 62px; height: 62px; }
+.tok.win { border-color: #4ff0a3; color: #b6ffe0; background: radial-gradient(circle at 35% 28%, #1e7a55, #062419 72%); box-shadow: 0 0 60px rgba(79, 240, 163, .7); }
