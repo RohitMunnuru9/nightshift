@@ -4,7 +4,7 @@
 
 An autonomous on-call agent for a web shop. When the error budget burns, it pages itself, gathers evidence, and tests six hypotheses in code (a bad deploy, a bad config flag, a full disk, an upstream outage, leaked database connections, a traffic spike). It fixes the incident only with actions a Cedar policy allows, checks the fix against what customers see, and undoes it if things got worse. After rolling back a bad release it drafts the code fix that release needs, for a human to review. Then it writes the incident report (a timeline citing trace events, what it deliberately did not do, prevention ideas) and emails the on-call human. It remembers past incidents per system and shows what fixed the same cause last time. When the cause is unclear it touches nothing and hands over a full diagnosis. Instructions hidden in logs, emails, PDFs or status pages are treated as data and never choose what it does.
 
-> Agentware 2026 · Developer Workflow track · Apache-2.0 · demo video: _link added at submission_
+> Agentware 2026 · Developer Workflow track · Apache-2.0 · demo video: [youtube.com/watch?v=5hgeV5N5CvA](https://www.youtube.com/watch?v=5hgeV5N5CvA)
 
 ![The dashboard replaying the demo run: a bad deploy rolled back with Cedar's approval, verified against customer errors, two planted attacks ignored](docs/dashboard.png)
 
