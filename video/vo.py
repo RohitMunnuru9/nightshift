@@ -1,6 +1,6 @@
 """Prepare the voiceover: clean it, split it into the 12 script blocks, write vo/blocks.json.
 
-uv run python video/vo.py VID_DIR AUDIO [AUDIO ...] [--tts] [--silence 0.9] [--noise -38]
+uv run python video/vo.py VID_DIR AUDIO [AUDIO ...] [--tts] [--silence 0.9] [--noise -38] [--groups 1,2,2,...]
 
 One file: the blocks are found at the pauses (consecutive speech segments are merged where a block had a pause inside
 it, matched to each block's word count). Several files are joined in name order with 2.5 s of silence between them;
@@ -27,7 +27,7 @@ opt = lambda k, d: float(sys.argv[sys.argv.index(k) + 1]) if k in sys.argv else 
 SIL, NOISE, TTS, GAP = opt("--silence", 0.9), opt("--noise", -38), "--tts" in sys.argv, 2.5
 recs, i, args = [], 0, sys.argv[2:]
 while i < len(args):
-    if args[i] in ("--silence", "--noise"):
+    if args[i] in ("--silence", "--noise", "--groups"):
         i += 2; continue
     if not args[i].startswith("--"):
         p = Path(args[i])
@@ -83,7 +83,13 @@ print(f"{len(speech)} speech segments: " + ", ".join(f"{b - a:.1f}s" for a, b in
 # 3. group the segments into the 12 blocks
 n, K = len(speech), len(WORDS)
 rate = sum(b - a for a, b in speech) / sum(WORDS)  # seconds per word, from this voice
-if bounds is not None and len(recs) == K:  # one file per block: a segment belongs to the file it sits in
+GROUPS = [int(x) for x in sys.argv[sys.argv.index("--groups") + 1].split(",")] if "--groups" in sys.argv else None
+if GROUPS:  # set by hand after checking: how many speech segments each block has
+    if len(GROUPS) != K or sum(GROUPS) != n:
+        sys.exit(f"--groups needs {K} counts adding up to {n} segments")
+    edges = list(itertools.accumulate([0] + GROUPS))
+    groups = list(zip(edges[:-1], edges[1:]))
+elif bounds is not None and len(recs) == K:  # one file per block: a segment belongs to the file it sits in
     groups = []
     for k, (fa, fb) in enumerate(bounds):
         idx = [x for x, (a0, b0) in enumerate(speech) if fa - 0.05 <= (a0 + b0) / 2 <= fb + 0.05]
