@@ -102,19 +102,27 @@ chime(S.promise[0] + TL.promise.l3 + 1.2, 0.12);
 for (const k of ["ch1", "ch2", "ch3", "ch4"]) {
   noise(sfx, S[k][0] - 0.7, 0.8, 0.22, { lo: 300, hi: 6000, sweep: "up" }); thump(S[k][0] + 0.05); whoosh(S[k][1] - 0.1, 0.4);
 }
-// live run
+// live run: cues on the nine beats
+const d6 = TL.vo[5][2] - TL.vo[5][1], land = br + TL.live.chaosLands, hy0 = b.diag + TL.live.hypsAt - 0.6, cd0 = b.act + 0.3 * d6, rb0 = b.act + 0.62 * d6;
 whoosh(S.live[0] + 0.2, 0.35);
-noise(sfx, br + TL.live.chaosLands, 0.35, 0.28, { lo: 100, hi: 3000, sweep: "down", shape: "hit" });
-beep(vt(ev.page) + 0.12, 880, 0.24);
-const ruled = b.diag + TL.live.hypsAt - 0.4, valid = Math.max(vt(ev.hyps), ruled + 1.6);
-for (let i = 0; i < 6; i++) sine(sfx, b.diag + 0.7 + i * 0.09, 0.2, mtof(72 + i), 0.05, { decay: 0.06 });
-for (let i = 1; i < 6; i++) sine(sfx, ruled + (i - 1) * 0.28, 0.25, mtof(60 - i), 0.12, { decay: 0.1 });
-chime(valid + 0.05, 0.16);
-const gT = [b.act + 0.3, Math.max(b.act + 0.9, vt(ev.allow)), Math.max(b.act + 1.4, vt(ev.allow) + 0.15), Math.max(b.act + 2.4, vt(ev.allow + 3.05)), Math.max(b.act + 3.2, vt(ev.done))];
-gT.forEach((x, i) => sine(sfx, x + 0.3, 0.3, mtof(76 + (i % 2) * 3), 0.1, { decay: 0.12 }));
-for (let i = 0; i < 3; i++) tick(gT[1] + i * (gT[3] - gT[1]) / 3, 0.22);
-chime(vt(ev.recovered) + 0.05, 0.16);
-noise(sfx, b.wrap + 0.3, 0.6, 0.3, { lo: 400, hi: 8000, sweep: "up" });
+noise(sfx, land - 1.4, 1.4, 0.3, { lo: 6000, hi: 300, sweep: "down" });            // the release falls
+kick(sfx, land, 0.9); noise(sfx, land, 0.6, 0.4, { lo: 80, hi: 2500, sweep: "down", shape: "hit" });  // impact
+whoosh(land + 1.3, 0.3);
+[0, 1].forEach((i) => { const x = land + 1.3 + 0.9 + i * 1.1; for (let k = 0; k < 5; k++) noise(sfx, x + k * 0.05, 0.03, 0.2, { lo: 1500, hi: 6000, sweep: "flat", shape: "hit" }); });
+whoosh(b.page, 0.3); beep(b.page + 0.45, 880, 0.24);
+whoosh(b.diag, 0.3); [0, 1].forEach((i) => kick(sfx, b.diag + 1.6 + i * 0.03, 0.35)); thump(b.diag + 2.1);
+whoosh(hy0, 0.3);
+for (let i = 0; i < 6; i++) sine(sfx, hy0 + 0.3 + i * 0.16, 0.25, mtof(72 + i * 2), 0.07, { decay: 0.08 });
+const ruled0 = hy0 + 0.42 * (b.act - hy0), win = hy0 + 0.62 * (b.act - hy0);
+for (let i = 1; i < 6; i++) sine(sfx, ruled0 + (i - 1) * 0.22, 0.3, mtof(62 - i), 0.11, { decay: 0.1 });
+chime(win + 0.2, 0.17);
+whoosh(b.act, 0.3); noise(sfx, b.act + 1.4, 1.2, 0.18, { lo: 400, hi: 5000, sweep: "up" }); chime(b.act + 2.7, 0.14);
+whoosh(cd0, 0.3);
+{ const c0 = cd0 + 0.9, dur = Math.min(3, rb0 - c0 - 1.2); for (let i = 0; i < 3; i++) tick(c0 + i * dur / 3, 0.26); chime(c0 + dur + 0.05, 0.13); }
+whoosh(rb0, 0.3); chime(rb0 + 1.2, 0.16);
+whoosh(b.wrap, 0.3); noise(sfx, b.wrap + 1.5, 0.6, 0.3, { lo: 500, hi: 8000, sweep: "up" });
+for (let i = 0; i < 3; i++) tick(b.wrap + 2.6 + i * 0.45, 0.14);
+chime(b.wrap + 0.5, 0.13);
 // undo
 const U = TL.undo, u0 = S.undo[0];
 sine(sfx, u0 + U.allowAt + 0.1, 0.4, mtof(76), 0.12, { decay: 0.15 });

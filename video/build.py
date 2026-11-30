@@ -149,6 +149,17 @@ def main() -> None:
                       "samples": [[round(e["ts"] - act, 2), e["data"]["error_rate"]] for e in uev if e["type"] == "verification_sample"],
                       "undoAt": round(undo_act - act, 2), "measuredAfter": ur["measured_after_s"], "after": ur["error_rate_after_undo"]},
              "chain": c.pop("chain"), "chainLen": c.pop("chainLen")}
+    # the live run's error rate over a 60-s window, as the burn-rate rule sees it, up to the page
+    lev = trace_events(REPO / "traces" / "demo-video-live-run.jsonl")
+    ser = first(lev, lambda e: e["type"] == "slo_history")["data"]["series"]
+    rows = []
+    for i, (ts, ok, bad) in enumerate(ser):
+        win = ser[max(0, i - 59): i + 1]
+        tot = sum(o + f for _, o, f in win)
+        rows.append([round(ts - c["events"]["page"], 1), round(sum(f for _, _, f in win) / tot, 4) if tot else 0.0])
+    extra["slo"] = rows[-120:]
+    mail = json.loads((VID / "mail-core.json").read_text(encoding="utf-8"))
+    extra["mail"] = {"subject": mail["Subject"], "text": mail["Text"]}
     verify = (VID / "out-verify-trace.txt").read_text(encoding="utf-8").splitlines()
     valid = [l.split("; signer")[0].replace("\\", "/") for l in verify if l.startswith("VALID")]
     summary = next(l for l in verify if "traces valid" in l)

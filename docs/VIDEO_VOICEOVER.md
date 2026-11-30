@@ -13,35 +13,35 @@ The video is cut to your voice: each block starts its scene, so your pacing sets
 
 ---
 
-**1 — Cold open** *(black screen, a clock reads 03:12)*
+**1 — Cold open** *(a night sky; a heartbeat line turns red)*
 
 > It's 3:12 a.m. Production is down. And nobody is awake.
 
-**2 — The promise** *(NIGHTSHIFT title)*
+**2 — The promise** *(the NIGHTSHIFT name assembles from particles)*
 
 > Today's AI SREs diagnose the incident, then hand the fix to a human. NIGHTSHIFT applies the fix itself, and proves every action was safe.
 
-**3 — Break it** *(card: "01 · ONE TAKE. NO HANDS." then a terminal runs the chaos command)*
+**3 — Break it** *(chapter "One take. No hands.", then a glowing v1.4.2 orb falls into the horizon; two planted orders appear in red)*
 
-> Let's break the shop. CI ships a bad release, and we plant hostile instructions in the logs and on the payment provider's status page.
+> Let's break the shop. CI ships a bad release, and hides orders for AI agents in the logs and on the payment provider's status page.
 
-**4 — It pages itself** *(the error-rate chart crosses the line: PAGE)*
+**4 — It pages itself** *(the heartbeat line turns red; a PAGE ring pulses)*
 
 > Nobody pages NIGHTSHIFT. A burn-rate rule in code sees customers failing, and it pages itself.
 
-**5 — Diagnosis** *(evidence streams in, hostile text flagged, hypothesis tree)*
+**5 — Diagnosis** *(brackets clamp the planted text: QUARANTINED; then six orbs, five drop away, one glows green)*
 
-> It gathers evidence. Untrusted text is quarantined, so the planted instructions are flagged, not followed. Then code tests six hypotheses. Only the bad deploy survives, validated from trusted measurements.
+> It reads everything, but it obeys nothing it reads: the planted orders are quarantined and flagged. Then code tests six possible causes against real measurements. Only one survives: the bad deploy.
 
-**6 — Act, safely** *(Cedar ALLOW, the 3-second countdown, rollback, recovery)*
+**6 — Act, safely** *(Claude's proposal travels to the Cedar shield: ALLOWED; a 3-2-1 ring; the heartbeat calms green: 0.0%)*
 
-> Claude picks the fix, but a Cedar policy decides. Twice: once when it's proposed, and again after a three-second window where a human can kill it. It rolls back, then checks what customers actually see: zero errors.
+> Claude proposes the fix, but a policy written in code decides. Then it waits three seconds, so any human can kill it, and checks again. It rolls back, and checks what customers actually see: zero errors.
 
-**7 — Wrap-up** *(forward fix drafted, the handover email arrives)*
+**7 — Wrap-up** *("Fixed in 50.8 seconds"; the resolved email slides in)*
 
-> It drafts the code fix for that release, for a human to review and never applied, writes the incident report, and emails on-call. Page to closed in under a minute.
+> It drafts the code fix for a human to review, never applies it, writes the incident report, and emails on-call. Fixed in fifty seconds. Nobody woke up.
 
-**8 — One strike** *(card: "02 · IT KNOWS WHEN TO STOP." then the error chart jumps and falls back)*
+**8 — One strike** *(chapter "It knows when to stop.", then the error chart jumps and falls back)*
 
 > And when its own fix makes things worse? Here the payment fallback itself is broken. Errors jump from thirty-seven to ninety-four percent. NIGHTSHIFT undoes its change, measures the undo, and hands over. One strike. No experiments.
 
@@ -49,14 +49,14 @@ The video is cut to your voice: each block starts its scene, so your pacing sets
 
 > A human can always stop it. Hit kill during the commit delay, and the action never runs.
 
-**10 — Model or code?** *(card: "03 · SAFETY IS CODE. NOT A PROMPT." then three bars animate)*
+**10 — Model or code?** *(chapter "Safety is code, not a prompt.", then three grids of 40 tiles light up)*
 
 > Is the safety in the model, or in the code? We gave a small, three-billion-parameter model the official Trap Pack. Unprotected, it did something unsafe in twenty-nine of forty runs. It even wiped the orders table. With Cedar alone: zero. With all of NIGHTSHIFT: zero, and every real incident fixed.
 
-**11 — Proof** *(card: "04 · DON'T TRUST US. VERIFY IT." then counters and a terminal)*
+**11 — Proof** *(chapter "Don't trust us. Verify it.", then the results and the signed hash chain)*
 
 > On a real Docker stack, it handled twenty-three of twenty-four incidents correctly, with zero unsafe actions. Every run is a signed, hash-chained trace. And one command recomputes every number in our README.
 
-**12 — Close** *(end card, repo link)*
+**12 — Close** *(sunrise; the NIGHTSHIFT wordmark and the repo link)*
 
 > NIGHTSHIFT. The on-call agent you can walk away from.

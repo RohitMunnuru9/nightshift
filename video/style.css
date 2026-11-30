@@ -77,3 +77,39 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
 .blk .h { font-size: 17px; color: #7f85ad; margin-top: 10px; white-space: nowrap; }
 .link { position: absolute; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #6a58c9, #8a6bff); box-shadow: 0 0 12px rgba(138, 107, 255, .8); }
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+
+/* explainer diagrams (live run) */
+.node { position: absolute; width: 200px; height: 200px; margin: -100px 0 0 -100px; border-radius: 44px; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 25%, #252a5c, #0d1029 72%); border: 2px solid rgba(160, 150, 255, .38);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .5), 0 0 50px rgba(120, 90, 255, .22); }
+.node svg { width: 96px; height: 96px; color: #d7d1ff; }
+.nlab { text-align: center; font-family: var(--light); font-size: 30px; font-weight: 600; }
+.nsub { text-align: center; font-family: var(--light); font-size: 26px; font-weight: 400; color: #aeb2d4; }
+.arrow { height: 4px; border-radius: 2px; background: linear-gradient(90deg, rgba(138,107,255,.2), rgba(138,107,255,.9)); }
+.arrow::after { content: ""; position: absolute; right: -2px; top: -8px; border-left: 16px solid rgba(138,107,255,.95); border-top: 10px solid transparent; border-bottom: 10px solid transparent; }
+.dotp { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; }
+.note { position: absolute; width: 640px; padding: 26px 30px 26px 104px; border-radius: 20px; background: rgba(32, 8, 16, .86);
+  border: 1.5px solid rgba(255, 79, 98, .6); box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 40px rgba(255,79,98,.18); }
+.note svg { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; color: #ff8d9a; }
+.note .k { font-family: var(--mono); font-size: 17px; letter-spacing: .16em; color: #ff8d9a; text-transform: uppercase; }
+.note .q { font-size: 30px; margin-top: 8px; line-height: 1.25; }
+.bin { position: absolute; top: 210px; width: 790px; height: 640px; border-radius: 28px; padding: 30px 34px; background: rgba(10, 12, 28, .7); }
+.bin .h { font-family: var(--mono); font-size: 19px; letter-spacing: .18em; text-transform: uppercase; }
+.bin .t { font-family: var(--light); font-size: 34px; font-weight: 600; margin-top: 6px; }
+.evr { position: absolute; left: 34px; right: 34px; height: 66px; display: flex; align-items: center; gap: 18px; font-size: 27px;
+  border-bottom: 1px solid rgba(255,255,255,.07); }
+.evr svg { width: 34px; height: 34px; flex: none; }
+.stamp { margin-left: auto; font-family: var(--mono); font-size: 15px; letter-spacing: .12em; color: #ffc061; border: 1.5px solid rgba(255,192,97,.6);
+  padding: 5px 10px; border-radius: 8px; white-space: nowrap; }
+.dnode { position: absolute; top: 392px; width: 300px; height: 250px; border-radius: 26px; padding: 30px 26px; text-align: center;
+  background: rgba(12, 14, 34, .9); border: 2px solid rgba(160, 150, 255, .3); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.dnode .ic { width: 84px; height: 84px; margin: 0 auto 16px; border-radius: 50%; display: grid; place-items: center; position: relative; }
+.dnode .ic svg { width: 46px; height: 46px; }
+.dnode .a { font-size: 29px; font-weight: 600; } .dnode .b { font-size: 21px; color: var(--dim); margin-top: 6px; font-weight: 300; }
+.darrow { position: absolute; top: 514px; height: 4px; background: rgba(138,107,255,.35); border-radius: 2px; }
+.mailcard { position: absolute; left: 110px; top: 190px; width: 1010px; height: 700px; border-radius: 26px; padding: 36px 44px;
+  background: #f6f5fb; color: #15172a; box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 80px rgba(138,107,255,.25); }
+.mailcard .hdr { font-family: var(--mono); font-size: 18px; color: #6b6f8f; letter-spacing: .04em; }
+.mailcard .sub { font-size: 30px; font-weight: 700; margin-top: 10px; line-height: 1.25; }
+.mailcard .ln { font-size: 25px; line-height: 1.38; margin-top: 18px; color: #25283f; }
+.mailcard .ln b { color: #4a2fd6; }

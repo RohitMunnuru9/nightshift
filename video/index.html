@@ -22,25 +22,12 @@
 <!-- chapter carousels -->
 <div class="scene" id="s-ch1"></div><div class="scene" id="s-ch2"></div><div class="scene" id="s-ch3"></div><div class="scene" id="s-ch4"></div>
 
-<!-- 3 · the live run -->
+<!-- 3 · the live run: short centred lines, one glowing visual each (the language of the opening) -->
 <div class="scene" id="s-live">
-  <div class="steps" id="lv-steps"></div>
-  <div class="glass" id="lv-glass" style="left:0;top:0;width:1440px;height:900px">
-    <div class="view"><img id="lv-img" alt=""></div>
-    <div class="shade" id="lv-shade"></div>
-    <div class="tag" id="lv-tag"></div>
-  </div>
-  <div class="abs" id="lv-pulse" style="width:10px;height:10px;border-radius:50%;border:4px solid var(--red);opacity:0"></div>
-  <div class="pill" id="lv-cmd" style="left:50%;top:0;transform:translateX(-50%)"></div>
-  <div class="chip" id="lv-t1"></div><div class="chip" id="lv-t2"></div>
-  <div class="abs" id="lv-wheel" style="left:1060px;top:170px;width:760px;height:720px"></div>
-  <div class="abs" id="lv-gate" style="left:1080px;top:160px;width:720px;height:760px"></div>
-  <div class="abs" id="lv-verify" style="left:1060px;top:250px;width:760px;height:520px;text-align:center"></div>
-  <div class="abs" id="lv-report" style="left:1040px;top:150px;width:800px;height:780px"></div>
-  <div class="center sb" id="lv-cap1" style="top:926px;font-size:40px;text-shadow:0 2px 20px #000"></div>
-  <div class="center lt dim" id="lv-cap2" style="top:980px;font-size:26px;text-shadow:0 2px 16px #000"></div>
-  <div class="pill" id="lv-speed" style="right:64px;top:118px;color:var(--cyan)"></div>
-  <div class="pill" id="lv-clock" style="left:64px;top:118px;color:#c9cdf0"></div>
+  <div class="hud abs" id="lv-hud" style="left:70px;top:56px"></div>
+  <div class="center sb" id="lv-t1" style="top:200px;font-size:76px"></div>
+  <div class="center lt" id="lv-t2" style="top:296px;font-size:54px;color:#b9bce0"></div>
+  <div class="abs" id="lv-vis" style="left:0;top:0;width:1920px;height:1080px"></div>
 </div>
 
 <!-- 4 · one strike: the undo -->
@@ -54,7 +41,9 @@
 
 <!-- 5 · kill switch -->
 <div class="scene" id="s-kill">
-  <div class="glass" id="ki-glass" style="left:0;top:0;width:1440px;height:900px"><div class="view"><img id="ki-img" alt=""></div><div class="tag" id="ki-tag"></div></div>
+  <div class="card" id="ki-card" style="left:110px;top:230px;width:900px;height:430px;padding:40px 48px"></div>
+  <div class="glass" id="ki-glass" style="left:0;top:0;width:1440px;height:900px"><div class="view"><img id="ki-img" alt=""></div></div>
+  <div class="abs" id="ki-pipl" style="left:110px;top:874px;font-family:var(--mono);font-size:15px;letter-spacing:.12em;color:#b9bde0">● REAL RUN · REPLAYED FROM ITS SIGNED TRACE</div>
   <svg class="abs" id="ki-ring" style="left:1170px;top:190px" width="560" height="560" viewBox="0 0 560 560"></svg>
   <div class="abs" id="ki-btn" style="left:1330px;top:350px;width:240px;height:240px;border-radius:50%;display:grid;place-items:center"></div>
   <div class="abs hd" id="ki-stamp" style="left:1180px;top:780px;width:540px;text-align:center;font-size:78px;color:var(--red)"></div>
