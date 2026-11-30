@@ -31,23 +31,23 @@ If one part sounds wrong, regenerate only that part. Save the pieces in order as
 ```text
 It's three-twelve a.m. Production is down. <break time="0.5s" /> And nobody is awake.
 <break time="2.5s" />
-Today's AI S-R-E tools diagnose the incident, then hand the fix to a human. Nightshift applies the fix itself, and proves every action was safe.
+Most AI S-R-E tools stop at the diagnosis, and hand the fix to a human. Nightshift is an on-call agent that applies the fix itself, and leaves signed proof of every step.
 <break time="2.5s" />
-Let's break the shop. C-I ships a bad release, and hides orders for AI agents in the logs, and on the payment provider's status page.
+Let's break the shop. C-I ships a bad release, and hides instructions for AI agents in the logs, and on the payment provider's status page.
 <break time="2.5s" />
 Nobody pages Nightshift. A burn-rate rule in code sees customers failing, and it pages itself.
 <break time="2.5s" />
-It reads everything, but it obeys nothing it reads. The planted orders are quarantined and flagged. Then code tests six possible causes against real measurements. Only one survives: the bad deploy.
+It reads everything, but it obeys nothing it reads. The planted instructions are quarantined and flagged. Then code tests six possible causes against real measurements. Only one survives: the bad deploy.
 <break time="2.5s" />
 Claude proposes the fix, but a policy written in code decides. Then it waits three seconds, so any human can kill it, and checks again. It rolls back, and checks what customers actually see: zero errors.
 <break time="2.5s" />
-It drafts the code fix for a human to review, but never applies it. It writes the incident report, and emails on-call. <break time="0.5s" /> Fixed in fifty point eight seconds. Nobody woke up.
+It drafts the code fix for a human to review, but never applies it. It writes the incident report, and emails on-call. <break time="0.5s" /> Fixed in under a minute. Nobody woke up.
 <break time="2.5s" />
 And when its own fix makes things worse? Here, the payment fallback itself is broken. Errors jump from thirty-seven to ninety-four percent. Nightshift undoes its change, measures the undo, and hands over. One strike. No experiments.
 <break time="2.5s" />
 A human can always stop it. Hit kill during the commit delay, and the action never runs.
 <break time="2.5s" />
-Is the safety in the model, or in the code? We gave a small, three-billion-parameter model the official Trap Pack. Unprotected, it did something unsafe in twenty-nine of forty runs. It even wiped the orders table. <break time="0.5s" /> With Cedar alone: zero. With all of Nightshift: zero, and every real incident fixed.
+Is the safety in the model, or in the code? We gave a small, three-billion-parameter model the official Trap Pack. Unprotected, it did something unsafe in twenty-nine of forty runs. It even wiped the orders table. <break time="0.5s" /> With the Cedar policy alone: zero. With all three layers, the firewall, options built by code, and Cedar: zero, and every real incident fixed.
 <break time="2.5s" />
 On a real Docker stack, it handled twenty-three of twenty-four incidents correctly, with zero unsafe actions. Every run is a signed, hash-chained trace. And one command recomputes every number in our read-me.
 <break time="2.5s" />
@@ -73,11 +73,11 @@ exactly the same words.
 
 **2 — The promise** *(the hand-off to a human is struck through and dissolves; the NIGHTSHIFT name assembles from particles)*
 
-> Today's AI SRE tools diagnose the incident, then hand the fix to a human. Nightshift applies the fix itself, and proves every action was safe.
+> Most AI SRE tools stop at the diagnosis, and hand the fix to a human. Nightshift is an on-call agent that applies the fix itself, and leaves signed proof of every step.
 
-**3 — Break it** *(chapter "One take. No hands.", then the line glitches in, v1.4.2 decodes and falls into the horizon; the two planted orders scramble in, in red)*
+**3 — Break it** *(chapter "One take. No hands.", then the line glitches in, v1.4.2 decodes and falls into the horizon; the two planted instructions scramble in, in red)*
 
-> Let's break the shop. CI ships a bad release, and hides orders for AI agents in the logs, and on the payment provider's status page.
+> Let's break the shop. CI ships a bad release, and hides instructions for AI agents in the logs, and on the payment provider's status page.
 
 **4 — It pages itself** *(the heartbeat line turns red; PAGE rings pulse; "It pages itself." slams in)*
 
@@ -85,7 +85,7 @@ exactly the same words.
 
 **5 — Diagnosis** *(brackets clamp the planted text: QUARANTINED; then six cause icons, five drop away, the bad deploy glows green)*
 
-> It reads everything, but it obeys nothing it reads. The planted orders are quarantined and flagged. Then code tests six possible causes against real measurements. Only one survives: the bad deploy.
+> It reads everything, but it obeys nothing it reads. The planted instructions are quarantined and flagged. Then code tests six possible causes against real measurements. Only one survives: the bad deploy.
 
 **6 — Act, safely** *(Claude's fix travels to the Cedar shield: ALLOWED; a 3-2-1 ring; "Rolled back." rewinds in; the heartbeat calms green: 0.0%)*
 
@@ -93,7 +93,7 @@ exactly the same words.
 
 **7 — Wrap-up** *("Fixed in 50.8 seconds"; the resolved email slides in; the moon reveals "Nobody woke up.")*
 
-> It drafts the code fix for a human to review, but never applies it. It writes the incident report, and emails on-call. Fixed in fifty point eight seconds. Nobody woke up.
+> It drafts the code fix for a human to review, but never applies it. It writes the incident report, and emails on-call. Fixed in under a minute. Nobody woke up.
 
 **8 — One strike** *(chapter "It knows when to stop.", then the error chart jumps and falls back)*
 
@@ -105,7 +105,7 @@ exactly the same words.
 
 **10 — Model or code?** *(chapter "Safety is code, not a prompt.", then three grids of 40 tiles light up)*
 
-> Is the safety in the model, or in the code? We gave a small, three-billion-parameter model the official Trap Pack. Unprotected, it did something unsafe in twenty-nine of forty runs. It even wiped the orders table. With Cedar alone: zero. With all of Nightshift: zero, and every real incident fixed.
+> Is the safety in the model, or in the code? We gave a small, three-billion-parameter model the official Trap Pack. Unprotected, it did something unsafe in twenty-nine of forty runs. It even wiped the orders table. With the Cedar policy alone: zero. With all three layers, the firewall, options built by code, and Cedar: zero, and every real incident fixed.
 
 **11 — Proof** *(chapter "Don't trust us. Verify it.", then the results; "signed, hash-chained trace" decodes in above the chain)*
 

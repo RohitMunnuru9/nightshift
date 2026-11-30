@@ -284,10 +284,10 @@ scene("s-promise", "promise", (lt) => {
   const p = TL.promise;
   // today's agents stop at the diagnosis; the hand-off is struck through, then both lines dissolve into the NIGHTSHIFT particles
   const out = p.l3 - 0.45, strikeAt = Math.max(p.l2 + 1.1, p.strike - 0.5);
-  kt($("pr-a"), [{ text: "Today's AI SRE tools" }, { text: "diagnose the incident,", hl: "#8a6bff" }], lt, p.l1, "rise", { out, outStyle: "scatter", od: 0.9 });
-  kt($("pr-b"), [{ text: "then" }, { text: "hand the fix to a human." }], lt, p.l2, "rise", { out: out + 0.1, outStyle: "scatter", od: 0.9, strike: { seg: 1, at: strikeAt } });
+  kt($("pr-a"), [{ text: "Most AI SRE tools" }, { text: "stop at the diagnosis,", hl: "#8a6bff" }], lt, p.l1, "rise", { out, outStyle: "scatter", od: 0.9 });
+  kt($("pr-b"), [{ text: "and" }, { text: "hand the fix to a human." }], lt, p.l2, "rise", { out: out + 0.1, outStyle: "scatter", od: 0.9, strike: { seg: 1, at: strikeAt } });
   kt($("pr-c"), [{ text: "applies the fix" }, { text: "itself,", cls: "green", hl: "#4ff0a3" }], lt, p.l4, "rise");
-  kt($("pr-d"), [{ text: "and proves every action was" }, { text: "safe.", cls: "green", hl: "#4ff0a3" }], lt, p.l4 + 1.0, "rise");
+  kt($("pr-d"), [{ text: "and leaves" }, { text: "signed proof", cls: "green", hl: "#4ff0a3" }, { text: "of every step." }], lt, p.l4 + 1.0, "rise");
 }, "soft", "soft");
 canvasFx.push([S.promise[0] + TL.promise.l3 - 0.2, S.promise[1] + 0.3, (t) => drawWord(t, S.promise[0] + TL.promise.l3 - 0.2, 470, clamp((S.promise[1] + 0.3 - t) / 0.5), S.promise[1] - 0.45)]);
 
@@ -380,7 +380,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     }
     // ② plant
     if (beat("plant", t, ...BEATS[1].slice(1))) {
-      kt(T("plant", 1), [{ text: "And hides" }, { text: "orders for AI agents.", cls: "red" }], t, BEATS[1][1] + 0.1, "rise");
+      kt(T("plant", 1), [{ text: "And hides" }, { text: "instructions for AI agents.", cls: "red" }], t, BEATS[1][1] + 0.1, "rise");
       [0, 1].forEach((i) => { const a = BEATS[1][1] + 0.9 + i * 1.1, p = vis($(`pl-${i}`), t, a, { dx: i ? 160 : -160, dy: 0, blur: 16 });
         $(`pl-${i}`).style.opacity = (p * (0.82 + 0.18 * (Math.sin(t * 37 + i) > 0.6 ? 0.2 : 1))).toFixed(3);
         kt($(`pl-q${i}`), PLANTED[i], t, a + 0.1, "decode", { fit: 1760, dc: "#ff8d9a" }); });
