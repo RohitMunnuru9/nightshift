@@ -245,7 +245,8 @@ function handle(e) {
     case "alert_fired": addLine(ts, "PAGE", "k-deny", esc(d.title)); break;
     case "incident_opened":
       state.incident = d.incident; state.opened = ts; state.closed = false; state.hyps = []; state.modelHyps = [];
-      setStatus("incident", "INCIDENT"); $("inc-id").textContent = d.incident;
+      if (state.mode !== "replay") setStatus("incident", "INCIDENT");  // a replay keeps its REPLAY badge
+      $("inc-id").textContent = d.incident;
       $("incident-title").className = ""; $("incident-title").textContent = d.alert?.title || "incident";
       $("incident-sub").textContent = `engine ${d.engine} · planner ${d.planner_model} · untrusted-text reader ${d.extractor_model}`;
       if (d.alert?.burn_long !== undefined) $("k-burn").textContent = d.alert.burn_long + "×";
