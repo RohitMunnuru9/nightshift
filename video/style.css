@@ -20,7 +20,7 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
   background: linear-gradient(180deg, #b6ffe0 0%, #4ff0a3 45%, #2bc3d9 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 40px rgba(79, 240, 163, .35)); }
 .mono { font-family: var(--mono); }
-.hud { font-family: var(--mono); font-size: 19px; letter-spacing: .22em; text-transform: uppercase; color: #9aa0c8; }
+.hud { font-family: var(--mono); font-size: 23px; letter-spacing: .2em; text-transform: uppercase; color: #9aa0c8; }
 .dim { color: var(--dim); } .red { color: var(--red); } .green { color: var(--green); } .violet { color: var(--violet); } .cyan { color: var(--cyan); } .amber { color: var(--amber); } .dawn { color: var(--dawn); }
 .word { display: inline-block; white-space: pre; }
 
@@ -44,7 +44,7 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
   background: rgba(10, 12, 28, .86); border: 1px solid rgba(180, 170, 255, .22); box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
   font-size: 26px; font-weight: 500; }
 .chip .k { font-family: var(--mono); font-size: 17px; letter-spacing: .14em; text-transform: uppercase; }
-.pill { position: absolute; padding: 10px 22px; border-radius: 999px; font-family: var(--mono); font-size: 19px; letter-spacing: .12em;
+.pill { position: absolute; padding: 10px 22px; border-radius: 999px; font-family: var(--mono); font-size: 23px; letter-spacing: .1em;
   text-transform: uppercase; white-space: nowrap; background: rgba(10, 12, 28, .8); border: 1px solid rgba(255, 255, 255, .16); }
 .card { position: absolute; border-radius: 22px; background: rgba(12, 14, 32, .88); border: 1px solid rgba(180, 170, 255, .22);
   box-shadow: 0 30px 90px rgba(0, 0, 0, .55), 0 0 60px rgba(120, 90, 255, .12); }
@@ -72,9 +72,9 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; 
 /* hash chain blocks */
 .blk { position: absolute; width: 236px; height: 128px; border-radius: 16px; padding: 16px 18px; background: rgba(12, 14, 32, .92);
   border: 1px solid rgba(170, 160, 255, .3); font-family: var(--mono); }
-.blk .s { font-size: 17px; color: var(--violet); letter-spacing: .12em; }
-.blk .ty { font-size: 20px; color: #e6e3ff; margin-top: 6px; white-space: nowrap; }
-.blk .h { font-size: 17px; color: #7f85ad; margin-top: 10px; white-space: nowrap; }
+.blk .s { font-size: 19px; color: var(--violet); letter-spacing: .12em; }
+.blk .ty { font-size: 22px; color: #e6e3ff; margin-top: 6px; white-space: nowrap; }
+.blk .h { font-size: 19px; color: #7f85ad; margin-top: 10px; white-space: nowrap; }
 .link { position: absolute; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #6a58c9, #8a6bff); box-shadow: 0 0 12px rgba(138, 107, 255, .8); }
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 

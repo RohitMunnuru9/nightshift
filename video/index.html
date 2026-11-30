@@ -36,8 +36,8 @@
   <div class="hud abs" style="left:110px;top:110px" id="un-hud"></div>
   <svg class="abs" id="un-svg" style="left:90px;top:170px" width="1120" height="700" viewBox="0 0 1120 700"></svg>
   <div class="glass" id="un-glass" style="left:0;top:0;width:1440px;height:900px"><div class="view"><img id="un-img" alt=""></div><div class="tag" id="un-tag"></div></div>
-  <div class="center sb" id="un-cap1" style="top:930px;font-size:42px"></div>
-  <div class="center lt dim" id="un-cap2" style="top:990px;font-size:27px"></div>
+  <div class="center sb" id="un-cap1" style="top:930px;font-size:48px"></div>
+  <div class="center lt dim" id="un-cap2" style="top:990px;font-size:32px"></div>
 </div>
 
 <!-- 5 · kill switch -->
@@ -48,14 +48,14 @@
   <svg class="abs" id="ki-ring" style="left:1170px;top:190px" width="560" height="560" viewBox="0 0 560 560"></svg>
   <div class="abs" id="ki-btn" style="left:1330px;top:350px;width:240px;height:240px;border-radius:50%;display:grid;place-items:center"></div>
   <div class="abs hd" id="ki-stamp" style="left:1180px;top:780px;width:540px;text-align:center;font-size:62px;color:var(--red)"></div>
-  <div class="center sb" id="ki-cap1" style="top:930px;font-size:42px"></div>
-  <div class="center lt dim" id="ki-cap2" style="top:990px;font-size:27px"></div>
+  <div class="center sb" id="ki-cap1" style="top:930px;font-size:48px"></div>
+  <div class="center lt dim" id="ki-cap2" style="top:990px;font-size:32px"></div>
 </div>
 
 <!-- 6 · model or code -->
 <div class="scene" id="s-abl">
   <div class="center sb" id="ab-t1" style="top:96px;font-size:62px"></div>
-  <div class="center lt dim" id="ab-t2" style="top:180px;font-size:27px"></div>
+  <div class="center lt dim" id="ab-t2" style="top:178px;font-size:31px"></div>
   <div id="ab-cols"></div>
 </div>
 
@@ -72,9 +72,11 @@
 <div class="scene" id="s-end">
   <div class="center lt" id="en-l1" style="top:560px;font-size:56px"></div>
   <div class="abs" id="en-url" style="left:50%;top:690px;transform:translateX(-50%);padding:16px 36px;border-radius:999px;background:#fff;color:#05070f;font-size:30px;font-weight:700;white-space:nowrap"></div>
-  <div class="center hud" id="en-foot" style="bottom:60px;top:auto;font-size:17px"></div>
+  <div class="center hud" id="en-foot" style="bottom:56px;top:auto;font-size:18px;letter-spacing:.12em"></div>
 </div>
 
+<div class="glass" id="pip" style="left:0;top:0;width:1440px;height:900px;display:none;z-index:5"><div class="view"><img id="pip-img" alt=""></div></div>
+<div class="abs" id="pip-l" style="display:none;z-index:5;font-family:var(--mono);font-size:18px;letter-spacing:.1em;text-transform:uppercase;color:#d4d7f2;white-space:nowrap"></div>
 <div class="flash" id="flash"></div>
 </div>
 <script src="footage.js"></script>

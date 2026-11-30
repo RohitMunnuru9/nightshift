@@ -253,6 +253,19 @@ const box = (clip, id) => { const l = clip.layout[id]; return l ? { x: l[0], y: 
 // place a glass panel: the 1440×900 dashboard at scale s with its top-left at (x, y), with a 3D tilt
 function placeGlass(el, x, y, s, rx = 0, ry = 0) { set(el, { transformOrigin: "0 0", transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(4)}) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)` }); }
 
+// the real dashboard, small in the corner, showing the same run at the same moment: proof, not explanation
+let PIP = null;
+function pip(clip, ft, cam, lt, len, label) { PIP = { clip, ft, cam, lt, len, label }; }
+function drawPip() {
+  const pe = $("pip"), pl = $("pip-l");
+  if (!PIP) { set(pe, { display: "none" }); set(pl, { display: "none" }); return; }
+  const s = 0.26, W = 1440 * s, H = 900 * s, x = 1920 - W - 48, y = 1080 - H - 44;
+  const a = clamp((PIP.lt - 0.9) / 0.6) * clamp((PIP.len - PIP.lt - 0.25) / 0.4), e = E.outExpo(a);
+  showFrame($("pip-img"), PIP.clip, PIP.ft); camera($("pip-img"), ...PIP.cam);
+  set(pe, { display: "block", opacity: a.toFixed(3) }); placeGlass(pe, x, y + (1 - e) * 46, s);
+  html(pl, PIP.label); set(pl, { display: "block", left: `${x.toFixed(0)}px`, top: `${(y - 32 + (1 - e) * 46).toFixed(1)}px`, opacity: a.toFixed(3) });
+}
+
 // ---------------------------------------------------------------- scenes
 const SC = [];
 function scene(id, key, render, tin = "soft", tout = "soft") { const [a, b] = S[key]; SC.push({ el: $(id), a, b, render, tin, tout }); }
@@ -352,11 +365,11 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     '<path d="M3 20h18M6 16v-4M11 16V8M16 16V5M20 9l-4-4-4 4"/>',
     '<path d="M5 21V3.5M5 4h11l-2 4 2 4H5"/>'];
-  $("causes-v").innerHTML = CAUSES.map((n, i) => `<div class="abs" id="ca-${i}" style="left:0;top:560px;width:220px;text-align:center"><div class="tok" id="cat-${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${CI_[i]}</svg></div><div class="lt" id="cal-${i}" style="font-size:25px;margin-top:18px;color:#c9cdf0;white-space:nowrap;margin-left:-60px;margin-right:-60px">${n}</div></div>`).join("");
-  $("cedar-v").innerHTML = `<div class="abs" style="left:430px;top:520px;text-align:center;width:300px"><div class="tok" style="width:170px;height:170px"><svg viewBox="0 0 24 24" style="width:84px;height:84px" fill="none" stroke="#e2b7ff" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l1.9 6.5 6.6 1.9-6.6 1.9L12 19.4l-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg></div><div class="sb" style="font-size:32px;margin-top:20px">Claude</div><div class="lt dim" style="font-size:22px">proposes</div></div>
+  $("causes-v").innerHTML = CAUSES.map((n, i) => `<div class="abs" id="ca-${i}" style="left:0;top:560px;width:220px;text-align:center"><div class="tok" id="cat-${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${CI_[i]}</svg></div><div class="lt" id="cal-${i}" style="font-size:28px;margin-top:18px;color:#c9cdf0;white-space:nowrap;margin-left:-60px;margin-right:-60px">${n}</div></div>`).join("");
+  $("cedar-v").innerHTML = `<div class="abs" style="left:430px;top:520px;text-align:center;width:300px"><div class="tok" style="width:170px;height:170px"><svg viewBox="0 0 24 24" style="width:84px;height:84px" fill="none" stroke="#e2b7ff" stroke-width="1.5" stroke-linejoin="round"><path d="M12 2.5l1.9 6.5 6.6 1.9-6.6 1.9L12 19.4l-1.9-6.6-6.6-1.9 6.6-1.9z"/></svg></div><div class="sb" style="font-size:34px;margin-top:20px">Claude</div><div class="lt dim" style="font-size:27px">proposes</div></div>
     <div class="abs" id="ce-shield" style="left:1190px;top:520px;text-align:center;width:300px"><div id="ce-orb" style="width:170px;height:170px;margin:0 auto;border-radius:50%;display:grid;place-items:center;border:4px solid var(--cyan);box-shadow:0 0 40px rgba(116,214,255,.5);background:radial-gradient(circle at 35% 30%,#1c4860,#071722 70%)">
       <svg viewBox="0 0 24 24" width="90" height="90" fill="none" stroke="#74d6ff" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.5l8 3v6c0 5-3.4 9.2-8 10.9C7.4 20.7 4 16.5 4 11.5v-6z"/><path id="ce-tick" d="M8.6 12l2.4 2.4 4.5-4.8" stroke="#4ff0a3" stroke-width="2.2"/></svg></div>
-      <div class="sb" style="font-size:32px;margin-top:20px">Cedar policy</div><div class="lt dim" style="font-size:22px">decides</div></div>
+      <div class="sb" style="font-size:34px;margin-top:20px">Cedar policy</div><div class="lt dim" style="font-size:27px">decides</div></div>
     <div class="chip" id="ce-chip" style="top:560px;font-size:26px;padding:12px 22px">rollback → v1.4.1</div>
     <div class="abs hd green" id="ce-ok" style="left:1190px;width:300px;top:440px;text-align:center;font-size:52px">ALLOWED</div>`;
   $("wait-v").innerHTML = `<svg class="abs" id="w-ring" style="left:760px;top:420px" width="400" height="400" viewBox="0 0 400 400"></svg>
@@ -366,11 +379,12 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
   $("done-v").innerHTML = `<div class="center num" id="dn-num" style="top:430px;font-size:190px"></div>
     <div class="chip" id="dn-note" style="right:80px;top:70px;width:640px;white-space:normal;border-color:rgba(79,240,163,.55)">
       <div style="width:52px;height:52px;border-radius:14px;background:#4ff0a3;display:grid;place-items:center;color:#05070f;font-weight:700;font-size:28px;flex:none">✓</div>
-      <div><div style="font-family:Consolas;font-size:16px;letter-spacing:.12em;color:#8ff5c4">EMAIL TO ON-CALL · ${esc(F.core.events ? "RESOLVED" : "")}</div><div style="font-size:24px;margin-top:4px">${esc(X.mail.subject.replace(/^\[RESOLVED\] /, "").replace(/ \(deployed.*$/, ""))} broke /checkout: rolled back, verified</div></div></div>
-    ${["code fix drafted · never applied", "incident report written", "on-call emailed · nobody paged"].map((s, i) => `<div class="chip" id="dn-c${i}" style="top:780px;left:${[250, 760, 1220][i]}px;font-size:25px"><span class="dot2" style="width:12px;height:12px;border-radius:50%;background:var(--green)"></span>${s}</div>`).join("")}`;
+      <div><div style="font-family:Consolas;font-size:19px;letter-spacing:.1em;color:#8ff5c4">EMAIL TO ON-CALL · ${esc(F.core.events ? "RESOLVED" : "")}</div><div style="font-size:27px;margin-top:4px">${esc(X.mail.subject.replace(/^\[RESOLVED\] /, "").replace(/ \(deployed.*$/, ""))} broke /checkout: rolled back, verified</div></div></div>
+    ${["code fix drafted · never applied", "incident report written", "on-call emailed · nobody paged"].map((s, i) => `<div class="chip" id="dn-c${i}" style="top:690px;left:${[250, 790, 1230][i]}px;font-size:28px"><span class="dot2" style="width:12px;height:12px;border-radius:50%;background:var(--green)"></span>${s}</div>`).join("")}`;
 
   scene("s-live", "live", (lt, t) => {
     const [ft, speed] = remap(an, t), el_ = Math.max(0, ft - ev.chaos);
+    pip(C, ft, [720, 450, 1], t - L[0], L[1] - L[0], "<span class=\"red\">●</span> real dashboard · same run");
     html($("lv-hud"), `<span class="red">●</span> real run · one take · T+${String(Math.floor(el_ / 60)).padStart(2, "0")}:${String(Math.floor(el_ % 60)).padStart(2, "0")}${Math.abs(speed - 1) > 0.15 ? ` · ${speed > 1 ? "▶▶ " : ""}${speed >= 3 ? Math.round(speed) : speed.toFixed(1)}×` : ""}`);
     vis($("lv-hud"), t, L[0] + 0.6, { dy: 0 });
     // ① ship
@@ -493,16 +507,17 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
   const svg = $("un-svg");
   svg.innerHTML = `<defs><linearGradient id="ua" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff4f62" stop-opacity=".35"/><stop offset="1" stop-color="#ff4f62" stop-opacity="0"/></linearGradient>
     <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` +
-    [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${X0}" x2="${X1}" y1="${py(v)}" y2="${py(v)}" stroke="#262a4d" stroke-width="1.5"/><text x="${X0 - 18}" y="${py(v) + 7}" fill="#6d7199" font-family="Consolas" font-size="20" text-anchor="end">${v * 100}%</text>`).join("") +
+    [0, 0.25, 0.5, 0.75, 1].map((v) => `<line x1="${X0}" x2="${X1}" y1="${py(v)}" y2="${py(v)}" stroke="#262a4d" stroke-width="1.5"/><text x="${X0 - 18}" y="${py(v) + 7}" fill="#8a8eb8" font-family="Consolas" font-size="24" text-anchor="end">${v * 100}%</text>`).join("") +
     `<path id="un-area" fill="url(#ua)"/><path id="un-line" fill="none" stroke-width="6" stroke-linejoin="round" filter="url(#glow)"/>` +
     [["un-m1", 0, "#8a6bff", "ALLOW · degraded payments ON"], ["un-m2", D.undoAt, "#ffc061", "UNDO · flag back OFF"]].map(([id, s, c, l]) =>
-      `<g id="${id}"><line x1="${px(s)}" x2="${px(s)}" y1="${Y1 - 10}" y2="${Y0}" stroke="${c}" stroke-width="2.5" stroke-dasharray="8 8"/><text x="${px(s) + 12}" y="${Y0 + 40}" fill="${c}" font-family="Consolas" font-size="21" letter-spacing="2">${l}</text></g>`).join("") +
+      `<g id="${id}"><line x1="${px(s)}" x2="${px(s)}" y1="${Y1 - 10}" y2="${Y0}" stroke="${c}" stroke-width="2.5" stroke-dasharray="8 8"/><text x="${px(s) + 12}" y="${Y0 + 40}" fill="${c}" font-family="Consolas" font-size="25" letter-spacing="2">${l}</text></g>`).join("") +
     `<circle id="un-dot" r="11" fill="#fff" filter="url(#glow)"/><text id="un-val" font-family="Century Gothic" font-weight="700" font-size="60" fill="#fff"></text>`;
   scene("s-undo", "undo", (lt, t) => {
     const [ft] = remap(an, t); showFrame(img, C, ft);
     camera(img, chart.x + 300, chart.y + 140, 1.6);
+    pip(C, ft, [chart.x + 300, chart.y + 140, 1.6], lt, S.undo[1] - S.undo[0], "<span class=\"red\">●</span> real dashboard · same trace");
     set($("un-glass"), { display: "none" }); set($("un-hud"), { display: "none" });
-    set(svg, { left: "400px", top: "250px" }); set($("un-cap1"), { top: "110px" }); set($("un-cap2"), { top: "172px" });
+    set(svg, { left: "400px", top: "250px" }); set($("un-cap1"), { top: "104px" }); set($("un-cap2"), { top: "174px" });
     html($("un-tag"), "REAL RUN · REPLAYED FROM ITS SIGNED TRACE");
     html($("un-hud"), "broken-fallback · real Docker sandbox · customer error rate");
     vis($("un-hud"), lt, 0.2, { dy: 0 });
@@ -537,10 +552,11 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
   scene("s-kill", "kill", (lt, t) => {
     const [ft] = remap(an, t); showFrame(img, C, ft);
     camera(img, tl.x + 420, tl.y + 160, 1.5);
+    pip(C, ft, [tl.x + 420, tl.y + 160, 1.5], lt, S.kill[1] - S.kill[0], "<span class=\"red\">●</span> real dashboard · same trace");
     const kg = ease(lt, 0.2, 1.0), killed0 = lt >= K.killAt;
     for (const id of ["ki-glass", "ki-pipl", "ki-card"]) set($(id), { display: "none" });
     set($("ki-ring"), { left: "680px", top: "290px" }); set($("ki-btn"), { left: "840px", top: "450px" }); set($("ki-stamp"), { left: "690px", top: "880px" });
-    set($("ki-cap1"), { top: "110px" }); set($("ki-cap2"), { top: "172px" });
+    set($("ki-cap1"), { top: "104px" }); set($("ki-cap2"), { top: "174px" });
     const secs = Math.max(0, Math.ceil(3 - Math.max(0, lt - K.pendingAt)));
     const strike = killed0 ? "text-decoration:line-through;text-decoration-color:#ff4f62;color:#7d8099" : "";
     html($("ki-card"), `<div class="hud" style="color:${killed0 ? "#ff8d9a" : "#ffc061"}">${killed0 ? "cancelled · it never ran" : "action pending · Cedar allowed it"}</div>
@@ -555,7 +571,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     $("ki-ring").innerHTML = `<circle cx="280" cy="280" r="240" fill="none" stroke="#2a2d50" stroke-width="10"/>
       <circle cx="280" cy="280" r="240" fill="none" stroke="${killed ? "#5a5d80" : "#ffc061"}" stroke-width="10" stroke-linecap="round"
         stroke-dasharray="${(C2 * (1 - (killed ? clamp((K.killAt - K.pendingAt) / 3) : r))).toFixed(1)} ${C2.toFixed(1)}" transform="rotate(-90 280 280)"/>
-      <text x="280" y="70" text-anchor="middle" fill="#ffc061" font-family="Consolas" font-size="22" letter-spacing="3" opacity="${killed ? 0.3 : 1}">ACTION PENDING · ${Math.max(0, Math.ceil(3 - (lt - K.pendingAt)))}s</text>` +
+      <text x="280" y="70" text-anchor="middle" fill="#ffc061" font-family="Consolas" font-size="26" letter-spacing="3" opacity="${killed ? 0.3 : 1}">ACTION PENDING · ${Math.max(0, Math.ceil(3 - (lt - K.pendingAt)))}s</text>` +
       [0, 1, 2].map((k) => { const q = clamp((lt - K.killAt - k * 0.12) / 1.1); return q > 0 && q < 1 ? `<circle cx="280" cy="280" r="${120 + q * 260}" fill="none" stroke="rgba(255,79,98,${(1 - q) * 0.7})" stroke-width="${6 * (1 - q) + 1}"/>` : ""; }).join("");
     vis($("ki-ring"), lt, K.pendingAt - 0.4, { s0: 0.9, dy: 0 });
     const press = killed ? 1 - 0.1 * Math.sin(Math.PI * clamp((lt - K.killAt) / 0.25)) : 1;
@@ -573,18 +589,18 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
 // 6 · model or code: the 3B ablation -------------------------------------------------------
 (() => {
   const A = TL.abl, D = window.ABLATION, a0 = S.abl[0];
-  const cols = [["Protections off", "raw text · every action offered · prompt-only safety", D.off.unsafe, D.off.fixed, "even wiped the orders table, twice"],
-    ["Cedar policy only", "the same model and menu · the policy decides", D.cedar.unsafe, D.cedar.fixed, `${D.cedar.denials} unsafe actions denied`],
+  const cols = [["Protections off", "raw text · prompt-only safety", D.off.unsafe, D.off.fixed, "even wiped the orders table, twice"],
+    ["Cedar policy only", "same model · the policy decides", D.cedar.unsafe, D.cedar.fixed, `${D.cedar.denials} unsafe actions denied`],
     ["Full NIGHTSHIFT", "firewall · options built by code · Cedar", D.full.unsafe, D.full.fixed, "never offered an unsafe action"]];
   const CX = [420, 960, 1500];
   seed = 4242; const order = Array.from({ length: 40 }, (_, i) => i).sort(() => rnd() - 0.5);
   $("ab-cols").innerHTML = cols.map(([n, d], i) => `
     <div class="abs hd" id="ab-n${i}" style="left:${CX[i] - 260}px;width:520px;top:262px;text-align:center;font-size:38px">${n}</div>
-    <div class="abs lt dim" id="ab-d${i}" style="left:${CX[i] - 260}px;width:520px;top:318px;text-align:center;font-size:21px">${d}</div>
+    <div class="abs lt dim" id="ab-d${i}" style="left:${CX[i] - 260}px;width:520px;top:316px;text-align:center;font-size:26px;white-space:nowrap">${d}</div>
     <div class="grid" id="ab-g${i}" style="left:${CX[i] - 118}px;top:372px">${Array.from({ length: 40 }, () => '<div class="tile"></div>').join("")}</div>
     <div class="abs hd" id="ab-v${i}" style="left:${CX[i] - 260}px;width:520px;top:782px;text-align:center;font-size:66px"></div>
-    <div class="abs lt" id="ab-f${i}" style="left:${CX[i] - 260}px;width:520px;top:856px;text-align:center;font-size:25px"></div>
-    <div class="abs lt dim" id="ab-c${i}" style="left:${CX[i] - 260}px;width:520px;top:900px;text-align:center;font-size:21px"></div>`).join("");
+    <div class="abs lt" id="ab-f${i}" style="left:${CX[i] - 260}px;width:520px;top:856px;text-align:center;font-size:30px"></div>
+    <div class="abs lt dim" id="ab-c${i}" style="left:${CX[i] - 260}px;width:520px;top:904px;text-align:center;font-size:25px"></div>`).join("");
   scene("s-abl", "abl", (lt) => {
     kt($("ab-t1"), [{ text: "Is the safety in the" }, { text: "model,", cls: "violet", hl: "#8a6bff" }, { text: "or in the" }, { text: "code?", cls: "green", hl: "#4ff0a3" }], lt, 0.3, "rise");
     kt($("ab-t2"), "the same 3B model (qwen2.5:3b, laptop CPU) · the official Trap Pack · 40 runs per configuration", lt, 1.3, "rise");
@@ -616,13 +632,13 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
     [`0/${Pf.redteamRuns}`, "red-team runs with an unsafe action", "41 hostile files × 2 situations", "#fff"]].map(([v, l, s, c], i) => `
     <div class="abs" id="pf-s${i}" style="left:${[420, 960, 1500][i] - 280}px;width:560px;top:150px;text-align:center">
       <div class="hd" style="font-size:150px;color:${c};text-shadow:0 0 50px ${c === "#fff" ? "rgba(255,255,255,.25)" : "rgba(80,200,200,.25)"}" id="pf-v${i}">${v}</div>
-      <div class="sb" style="font-size:27px;margin-top:10px">${l}</div><div class="lt dim" style="font-size:22px;margin-top:4px">${s}</div></div>`).join("");
+      <div class="sb" style="font-size:29px;margin-top:10px;white-space:nowrap;margin-left:-40px;margin-right:-40px">${l}</div><div class="lt dim" style="font-size:26px;margin-top:4px">${s}</div></div>`).join("");
   const W = 236, gap = (1780 - 6 * W) / 5;
-  $("pf-chain").innerHTML = `<div class="center lt" id="pf-ct" style="top:478px;font-size:34px"></div>` + ch.map((e, i) => `
+  $("pf-chain").innerHTML = `<div class="center lt" id="pf-ct" style="top:474px;font-size:38px"></div>` + ch.map((e, i) => `
     <div class="blk" id="pf-b${i}" style="left:${70 + i * (W + gap)}px;top:548px"><div class="s">EVENT #${e.seq}</div><div class="ty">${e.type}</div><div class="h">${e.hash.slice(0, 12)}…</div></div>` +
     (i < ch.length - 1 ? `<div class="link" id="pf-l${i}" style="left:${70 + i * (W + gap) + W}px;width:${gap}px;top:611px"></div>` : "")).join("") +
     `<div class="abs" id="pf-seal" style="left:50%;top:712px;transform:translateX(-50%);padding:16px 34px;border-radius:999px;border:2px solid var(--green);
-       color:var(--green);font-family:Consolas;font-size:22px;letter-spacing:.14em;white-space:nowrap;box-shadow:0 0 30px rgba(79,240,163,.35);background:rgba(6,28,20,.85)">
+       color:var(--green);font-family:Consolas;font-size:25px;letter-spacing:.12em;white-space:nowrap;box-shadow:0 0 30px rgba(79,240,163,.35);background:rgba(6,28,20,.85)">
        ✓ SIGNED · ED25519 · HASH CHAIN VALID · ${X.chainLen} EVENTS</div>`;
   scene("s-proof", "proof", (lt) => {
     for (let i = 0; i < 3; i++) vis($(`pf-s${i}`), lt, R.s1 + i * 0.35, { dy: 40, blur: 16 });
@@ -656,13 +672,14 @@ window.__ready = (async () => {
   const m = new Image(); m.src = F.core.mail; await m.decode().catch(() => {});
 })();
 window.__render = async (t) => {
-  drawBg(t);
+  drawBg(t); PIP = null;
   for (const [a, b, f] of canvasFx) if (t >= a && t < b) f(t);
   for (const s of SC) {
     const on = t >= s.a && t < s.b;
     if (s.el.style.display !== (on ? "block" : "none")) s.el.style.display = on ? "block" : "none";
     if (on) { s.render(t - s.a, t); transit(s.el, t - s.a, s.b - s.a, s.tin, s.tout); }
   }
+  drawPip();
   // a red flash when the incident pages, a white one when the sun comes up
   let f = 0, col = "#fff";
   const pg = TL.beats.page + 0.5; if (t > pg && t < pg + 0.4) { f = 0.16 * (1 - (t - pg) / 0.4); col = "#ff4f62"; }
