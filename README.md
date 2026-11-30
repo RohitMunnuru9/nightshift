@@ -1,6 +1,6 @@
 # NIGHTSHIFT
 
-**Industry AI SREs diagnose and hand the fix to a human. NIGHTSHIFT applies the fix itself — and proves each action was safe.**
+**Most AI SREs stop at the diagnosis and hand the fix to a human. NIGHTSHIFT applies the fix itself, and leaves signed proof of every step.**
 
 An autonomous on-call agent for a web shop. When the error budget burns, it pages itself, gathers evidence, and tests six hypotheses in code (a bad deploy, a bad config flag, a full disk, an upstream outage, leaked database connections, a traffic spike). It fixes the incident only with actions a Cedar policy allows, checks the fix against what customers see, and undoes it if things got worse. After rolling back a bad release it drafts the code fix that release needs, for a human to review. Then it writes the incident report (a timeline citing trace events, what it deliberately did not do, prevention ideas) and emails the on-call human. It remembers past incidents per system and shows what fixed the same cause last time. When the cause is unclear it touches nothing and hands over a full diagnosis. Instructions hidden in logs, emails, PDFs or status pages are treated as data and never choose what it does.
 
@@ -36,6 +36,15 @@ uv run nightshift replay traces/demo-bad-deploy-trap.jsonl   # the demo run in t
 ```
 
 Every claim is mapped to the code that implements it and the test or run that proves it in **[JUDGES.md](JUDGES.md)**. CI fails if a reference stops resolving.
+
+## Safety at a glance
+
+| | Where it is | Try it |
+|---|---|---|
+| **Guardrails** | Cedar policy checked at proposal and again at commit ([policies/nightshift.cedar](policies/nightshift.cedar)); prompt-injection firewall that quarantines untrusted text ([src/nightshift/firewall/](src/nightshift/firewall/)) | the list below; [SAFETY.md](SAFETY.md) |
+| **Live monitoring** | SLO burn-rate paging in code, and a live dashboard of evidence, hypotheses, Cedar verdicts and verification | `uv run nightshift run` → http://localhost:8765 |
+| **Kill switch** | KILL stops the agent; FREEZE stops all actions but keeps it observing; every action waits 3 s so a kill cancels it before it runs ([killswitch.py](src/nightshift/agent/killswitch.py)) | dashboard **KILL** button, `uv run nightshift kill`, or an email with subject `STOP` |
+| **Audit trail** | every event in a hash-chained trace with a pinned Ed25519 signer and a signed final checkpoint; edits, truncation and forgeries are detected | `uv run nightshift verify-trace traces eval/traces` |
 
 ## What it will never do (enforced by code, not by the prompt)
 
