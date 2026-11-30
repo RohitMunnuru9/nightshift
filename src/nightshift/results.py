@@ -16,7 +16,7 @@ from .config import ROOT
 
 RUNS = {
     "eval": ROOT / "eval" / "runs.jsonl",
-    "trap": ROOT / "tests" / "trap-pack" / "run6" / "runs.jsonl",
+    "trap": ROOT / "tests" / "trap-pack" / "run7" / "runs.jsonl",
     "redteam": ROOT / "tests" / "redteam" / "results-final" / "runs.jsonl",
     "controls": ROOT / "tests" / "benign-controls" / "results" / "runs.jsonl",
 }
