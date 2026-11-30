@@ -284,7 +284,7 @@ scene("s-promise", "promise", (lt) => {
   const p = TL.promise;
   // today's agents stop at the diagnosis; the hand-off is struck through, then both lines dissolve into the NIGHTSHIFT particles
   const out = p.l3 - 0.45, strikeAt = Math.max(p.l2 + 1.1, p.strike - 0.5);
-  kt($("pr-a"), [{ text: "Today's AI SREs" }, { text: "diagnose the incident,", hl: "#8a6bff" }], lt, p.l1, "rise", { out, outStyle: "scatter", od: 0.9 });
+  kt($("pr-a"), [{ text: "Today's AI SRE tools" }, { text: "diagnose the incident,", hl: "#8a6bff" }], lt, p.l1, "rise", { out, outStyle: "scatter", od: 0.9 });
   kt($("pr-b"), [{ text: "then" }, { text: "hand the fix to a human." }], lt, p.l2, "rise", { out: out + 0.1, outStyle: "scatter", od: 0.9, strike: { seg: 1, at: strikeAt } });
   kt($("pr-c"), [{ text: "applies the fix" }, { text: "itself,", cls: "green", hl: "#4ff0a3" }], lt, p.l4, "rise");
   kt($("pr-d"), [{ text: "and proves every action was" }, { text: "safe.", cls: "green", hl: "#4ff0a3" }], lt, p.l4 + 1.0, "rise");
@@ -643,7 +643,7 @@ const CHAP = ["One take. No hands.", "It knows when to stop.", "Safety is code, 
 scene("s-end", "end", (lt) => {
   kt($("en-l1"), [{ text: "The on-call agent you can" }, { text: "walk away from.", cls: "dawn" }], lt, 1.1, "track");
   html($("en-url"), "github.com/RohitMunnuru9/nightshift"); vis($("en-url"), lt, 2.4, { s0: 0.9, dy: 20 }); $("en-url").style.transform += " translateX(-50%)";
-  html($("en-foot"), "Agentware 2026 · Developer Workflow · Claude Opus 5.5 + Haiku 5.5 · offline: qwen2.5:3b · Apache-2.0"); vis($("en-foot"), lt, 3.0, { dy: 0 });
+  html($("en-foot"), "Agentware 2026 · Developer Workflow · Claude Opus 5.5 + Haiku 5.5 · offline: qwen2.5:3b · Apache-2.0 · voice: ElevenLabs"); vis($("en-foot"), lt, 3.0, { dy: 0 });
 }, "soft", "fade");
 canvasFx.push([S.end[0] + 0.2, S.end[1] + 1, (t) => drawWord(t, S.end[0] + 0.2, 420, clamp((S.end[1] - t) / 0.8))]);
 
