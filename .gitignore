@@ -29,3 +29,7 @@ incidents/
 .idea/
 .DS_Store
 Thumbs.db
+# voiceover audio stays local
+video/*.mp3
+video/*.wav
+video/*.m4a

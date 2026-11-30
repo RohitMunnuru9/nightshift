@@ -114,3 +114,15 @@ exactly the same words.
 **12 — Close** *(sunrise; the NIGHTSHIFT wordmark and the repo link)*
 
 > Nightshift. The on-call agent you can walk away from.
+
+## The voiceover in the final video
+
+Generated with ElevenLabs and kept locally as `.nightshift/voiceover.mp3`, not in the repo (the second of two takes: at equal loudness an offline recogniser
+understood 55% of the script's words in it against 44% in the first). The model skipped the `<break>` tags, so the
+blocks were split at the sentence pauses and every boundary was checked by transcribing each block:
+
+```
+uv run python video/vo.py VID .nightshift/voiceover.mp3 --tts --silence 0.28 --noise -42 --groups 1,2,2,2,5,4,4,5,2,6,3,2
+uv run python video/build.py VID --vo VID/vo/blocks.json
+node video/audio.mjs VID
+```
