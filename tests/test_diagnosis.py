@@ -116,3 +116,37 @@ def test_failing_routes_are_measured_since_onset(tmp_path):
     ev, hyps = asyncio.run(run())
     assert ev.facts["failing_routes"] == ["/checkout"] and ev.facts["failing_routes_window_s"] < 60
     assert hyps["H3"].status == "validated"
+
+
+def _evidence_for(tmp_path, scenario):
+    async def run():
+        env = SimEnvironment(tmp_path / scenario, disk_fill_s=1.0)
+        await inject(env, env.state, scenario)
+        assert await wait_for_symptom(env)
+        cfg = Settings(llm="fake", state_dir=tmp_path / scenario, home=tmp_path / "home")
+        return await collect(env, FakeEngine(), TaintTracker(), cfg, _NullTrace(), 0.0)
+    return asyncio.run(run())
+
+
+def test_a_change_is_not_blamed_for_a_route_it_does_not_serve(tmp_path, monkeypatch):
+    """The route condition alone: the same bad deploy and the same flag flip, but the failing route is served by
+    something else (an edge cache, say). Every other check still passes; the route map alone rules them out."""
+    import nightshift.agent.diagnosis as diagnosis
+    for scenario, hid, check in (("bad-deploy", "H1", "failing-routes-served-by-api"),
+                                 ("bad-flag", "H6", "failing-routes-are-the-flags")):
+        ev = _evidence_for(tmp_path, scenario)
+        assert {h.id: h for h in diagnose(ev)}[hid].status == "validated"  # control: the real route map
+        ev.facts["failing_routes"] = ["/assets"]
+        monkeypatch.setattr(diagnosis, "ROUTE_OWNER", {**diagnosis.ROUTE_OWNER, "/assets": "edge-cache"})
+        h = {h.id: h for h in diagnose(ev)}[hid]
+        assert h.status == "invalidated" and h.ruled_out_by == [check], (hid, h.verdict)
+        assert "cannot explain" in next(c.note for c in h.checks if c.name == check)  # the text says why it failed
+        monkeypatch.undo()
+
+
+def test_a_traffic_spike_is_recognised_but_never_acted_on(tmp_path):
+    """There is no scaling action: a spike is named as the likely cause (50%) and escalated, never validated."""
+    ev = _evidence_for(tmp_path, "bad-deploy")
+    ev.facts["rps_before"], ev.facts["rps_after"] = 5.0, 20.0
+    h5 = {h.id: h for h in diagnose(ev)}["H5"]
+    assert h5.confidence_pct == 50 and h5.status != "validated" and not h5.actions

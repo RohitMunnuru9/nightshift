@@ -62,6 +62,8 @@ class SimEnvironment:
             rates["/"] = rates["/search"] = 0.6
         if fault.get("worker_leak") and self.db_leaked >= 29:
             rates["/checkout"] = 1.0
+        if fault.get("banner_broken") and flags.get("degraded_payments"):  # the fallback's banner fails every page
+            rates = {r: max(v, 0.9) for r, v in rates.items()}
         return rates
 
     def _tick_world(self, now: float) -> None:
@@ -90,7 +92,7 @@ class SimEnvironment:
 
     def mark_change_now(self) -> None:
         """Called after a state change. Every change method first calls _advance(), so seconds nobody observed
-        are generated with the state they really had (history is lazy: near misses 4 and 19)."""
+        are generated with the state they really had (history is lazy: near misses 4 and 18)."""
         self._advance()
 
     # --------------------------------------------------------------- observe

@@ -74,6 +74,8 @@ class Runtime:
         self.inbox_queue: list[dict] = []
         self._sender_times: dict[str, list[float]] = {}
         self.intake_dropped = 0
+        self._drops_recorded = 0
+        self._drops_unrecorded: list[dict] = []  # dropped intake not yet written to a trace (the next incident's)
         self.autonomy = self._load_autonomy()
 
     def _retry_note(self, what: str, attempt: int, exc: Exception) -> None:
@@ -192,6 +194,7 @@ class Runtime:
         trace.emit("incident_opened", {"incident": incident_id, "alert": alert, "engine": self.engine.name,
                                        "planner_model": self.engine.planner_model,
                                        "extractor_model": self.engine.extractor_model})
+        self._record_drops(trace)  # messages the intake bounds dropped since the last incident, on the record
         try:
             trace.emit("slo_history", {"series": (await self.env.sli_series(180))[-180:]})
         except Exception:
@@ -346,7 +349,7 @@ class Runtime:
                   if len(recent) >= self.MAX_PER_SENDER else "")
         if reason:
             self.intake_dropped += 1
-            self._live("intake_dropped", {"from": sender[:80], "reason": reason, "dropped_total": self.intake_dropped})
+            self._note_drop({"from": sender[:80], "subject": (subject or doc.get("source", ""))[:120], "reason": reason})
             return False
         self._sender_times[sender] = recent + [now]
         self.inbox_queue.append(doc)
@@ -366,9 +369,24 @@ class Runtime:
                     done.mkdir(exist_ok=True)
                     path.replace(done / path.name)
         if len(docs) > self.MAX_DOCS_PER_INCIDENT:
-            self._live("intake_dropped", {"from": "inbox", "reason": f"{len(docs) - self.MAX_DOCS_PER_INCIDENT} message(s) "
-                                          "not read with this incident (more than the per-incident limit)",
-                                          "dropped_total": self.intake_dropped + len(docs) - self.MAX_DOCS_PER_INCIDENT})
-            self.intake_dropped += len(docs) - self.MAX_DOCS_PER_INCIDENT
+            extra = len(docs) - self.MAX_DOCS_PER_INCIDENT
+            self.intake_dropped += extra
+            for doc in docs[:extra]:
+                self._note_drop({"from": "inbox", "subject": doc["source"][:120],
+                                 "reason": "not read with this incident (more than the per-incident limit, the newest are read)"})
             docs = docs[-self.MAX_DOCS_PER_INCIDENT:]
         return docs
+
+    MAX_DROP_NOTES = 50  # per trace; beyond this only the count is kept
+
+    def _note_drop(self, note: dict) -> None:
+        """Show a dropped message live, and keep it for the next incident's trace, so a flood is on the record."""
+        self._live("intake_dropped", {**note, "dropped_total": self.intake_dropped})
+        if len(self._drops_unrecorded) < self.MAX_DROP_NOTES:
+            self._drops_unrecorded.append({**note, "at": round(time.time(), 3)})
+
+    def _record_drops(self, trace) -> None:
+        if self.intake_dropped and (self._drops_unrecorded or self.intake_dropped > self._drops_recorded):
+            trace.emit("intake_dropped", {"dropped_since_last_incident": self.intake_dropped - self._drops_recorded,
+                                          "dropped_total": self.intake_dropped, "messages": self._drops_unrecorded})
+            self._drops_recorded, self._drops_unrecorded = self.intake_dropped, []

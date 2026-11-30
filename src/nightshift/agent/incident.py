@@ -198,7 +198,14 @@ async def _plan_with_claude(ctx: IncidentContext, engine, alert: dict) -> Outcom
                 payload = await _read_tool(ctx, call.name, args)
             elif call.name in ACTION_TOOLS:
                 rationale = args.pop("rationale", "")
-                payload = await execute_action(ctx, call.name, args, rationale, "claude")
+                if ctx.needs_human and call.name != "post_status":
+                    # One strike, also within a turn: a fix requested alongside one that made customers worse off
+                    # is not run. (A templated status post is communication, not a change to the system.)
+                    payload = {"error": "skipped: an earlier action made customers worse off; this incident goes "
+                                        "to a human with no further changes"}
+                    ctx.emit("action_skipped", {"tool": call.name, "args": args, "reason": payload["error"]})
+                else:
+                    payload = await execute_action(ctx, call.name, args, rationale, "claude")
             else:
                 payload = {"error": f"unknown tool {call.name}"}
             results.append({"type": "tool_result", "tool_use_id": call.id,

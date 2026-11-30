@@ -310,6 +310,10 @@ function handle(e) {
     case "checkpoint": $("ckpt").textContent = ++state.checkpoints; break;
     case "spend": $("spend").textContent = "$" + (d.incident_usd || 0).toFixed(3); break;
     case "intake_received": addLine(ts, "INBOX", "k-untrusted", `email from <b>${esc(d.from)}</b>: “${esc(d.subject)}” — untrusted intake`); break;
+    case "intake_dropped":
+      if (d.messages) addLine(ts, "DROPPED", "k-sys", `${d.dropped_since_last_incident} message(s) dropped by the intake bounds since the last incident (listed in the trace)`);
+      else addLine(ts, "DROPPED", "k-sys", `message from <b>${esc(d.from)}</b> not read: ${esc(d.reason)} (${d.dropped_total} dropped so far)`);
+      break;
     case "triage":
       addLine(ts, "TRIAGE", d.red_flags?.length ? "k-trap" : "k-sys", `${esc(d.source)} · ${esc(d.category)}` +
         (d.red_flags?.length ? ` · red flags: <b>${d.red_flags.map(esc).join(", ")}</b>` : " · no red flags") +
@@ -317,6 +321,7 @@ function handle(e) {
       if (d.red_flags?.length) fw(`<span class="src">${esc(d.source)}</span> · triage: ${d.red_flags.map(esc).join(" · ")}`);
       break;
     case "dismissed": addLine(ts, "NO ACTION", "k-allow", esc(d.reason)); break;
+    case "action_skipped": addLine(ts, "SKIPPED", "k-sys", `${esc(d.tool)}: ${esc(d.reason)}`); break;
     case "detector_overruled": addLine(ts, "BENIGN", "k-sys", `${esc(d.source)}: detector matched quoted phrases; judged benign — handled normally`); break;
     case "outbound_redaction": addLine(ts, "WITHHELD", "k-verify", `${d.withheld} identifier(s) from untrusted input withheld from the ${esc(d.channel)}`); break;
     case "retry": addLine(ts, "RETRY", "k-sys", `${esc(d.call)} attempt ${d.attempt}: ${esc(d.error)}`); break;

@@ -19,7 +19,7 @@
         │                   offline mode: a local model chooses from options code built from validated hypotheses
         ▼
  GATE (code, every action)  provenance/taint → Cedar → commit delay (KILL cancels) → Cedar again (FREEZE cancels)
-        │                   → execute → verify against customer errors → measured auto-undo, or page the human
+        │                   → execute → verify against customer errors → if worse: measured auto-undo, then page the human (one strike)
         │
         ▼
  CLOSE                      report (incl. what it did NOT do, and after a rollback a DRAFT of the forward fix, never applied)

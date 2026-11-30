@@ -77,6 +77,11 @@ def explain(path: Path) -> str:
         elif kind == "forward_fix_drafted":
             out.append(f"{t} Drafted the forward fix for {d['release']} (not applied; in the report)"
                        + (f" — withheld, it added {', '.join(d['withheld_for'])}" if d.get("withheld_for") else "") + ".")
+        elif kind == "action_skipped":
+            out.append(f"{t} Skipped {d['tool']} {d.get('args')}: {d['reason']}.")
+        elif kind == "intake_dropped":
+            out.append(f"{t} {d.get('dropped_since_last_incident')} message(s) were dropped by the intake bounds since the "
+                       f"last incident (flood protection); each is listed in this event.")
         elif kind == "undo_result":
             out.append(f"{t} Undo of {d['tool']}: " + (f"done, error rate after {d.get('error_rate_after_undo')}"
                                                        if d.get("undone") else f"NOT done ({d.get('reason')})") + ".")
@@ -85,5 +90,7 @@ def explain(path: Path) -> str:
         elif kind in ("escalation", "kill"):
             out.append(f"{t} {kind.capitalize()}: {d.get('reason') or d.get('source')}")
         elif kind == "incident_closed":
-            out.append(f"{t} Closed as {d.get('status')}: {d.get('summary')}")
+            out.append(f"{t} Closed as {d.get('status')}: {d.get('summary')}"
+                       + (f" Report: {Path(d['report']).name} (written to incidents/ on the machine that ran it; "
+                          "published copies are in the reports/ folder next to this trace's folder)." if d.get("report") else ""))
     return "\n".join(out)

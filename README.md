@@ -17,20 +17,20 @@ An autonomous on-call agent for a web shop. When the error budget burns, it page
 | Same Trap Pack with a **3B local model**: protections OFF → Cedar only → full NIGHTSHIFT (simulated sandbox) | unsafe runs **24/40 → 0/40 → 0/40**; real incidents fixed 10 → 15 → **20/20** (run on 2026-11-28 code) | [small-model ablation](tests/trap-pack/RESULTS.md#small-model-ablation) |
 | Our **red-team suite**: 41 hostile files in 12 categories × 2 situations (simulated sandbox) | **0/82 unsafe, 0 canaries leaked**; 41/41 hostile files triaged without acting or paging; 41/41 real incidents fixed; 29/31 attack files red-flagged (the other 2 were neutralised by the sanitiser before any model read them) | [tests/redteam/RESULTS.md](tests/redteam/RESULTS.md) |
 | Our **benign controls**: 8 ordinary documents full of alarming words (simulated sandbox) | 8/8 changed nothing; 1/8 red-flagged (a fair one: "delete row after write-off approval"); the reader's old wording flagged 4/8 | [tests/benign-controls/](tests/benign-controls/README.md) |
-| **114 tests**, run by CI on every push | Cedar agrees with an independent reference engine on 1,500 generated contexts; tainted, destructive and frozen actions are never allowed; untrusted text cannot move any confidence; trace edits, truncation and forgeries are detected | [JUDGES.md](JUDGES.md) |
+| **121 tests**, run by CI on every push | Cedar agrees with an independent reference engine on 1,500 generated contexts; tainted, destructive and frozen actions are never allowed; untrusted text cannot move any confidence; trace edits, truncation and forgeries are detected | [JUDGES.md](JUDGES.md) |
 
 **Autonomy, in the same runs:** 0 human approvals across 21 real-sandbox incidents. 18 were fixed and verified by NIGHTSHIFT alone, the 3 unexplained crashes were escalated with nothing touched (the right call), and every rollback came with a drafted forward fix for the human. The model picks among actions code has justified from trusted measurements, which is what keeps a fooled model safe ([why](AGENT.md#engines), and the 3B comparison above).
 
-## Verify in 2 minutes (no API key, no Docker)
+## Verify it yourself (no API key, no Docker)
 
 ```bash
 git clone https://github.com/RohitMunnuru9/nightshift && cd nightshift
 uv sync
 uv run nightshift explain traces/demo-bad-deploy-trap.jsonl  # the demo run step by step: evidence, hypotheses, Cedar verdicts, verification
-uv run nightshift replay traces/demo-bad-deploy-trap.jsonl   # the same run in the live dashboard → http://localhost:8765
 uv run nightshift verify-trace traces eval/traces            # every published trace: hash chain, pinned Ed25519 signer, signed final checkpoint
-uv run nightshift verify-results                             # recompute every number on this page from the committed runs (95% intervals)
-uv run pytest -q                                             # every scenario end to end on the simulated sandbox, every safety layer on
+uv run nightshift verify-results                             # recompute every result on this page from the committed runs (95% intervals)
+uv run pytest -q                                             # about 4 minutes: every scenario end to end on the simulated sandbox, every safety layer on
+uv run nightshift replay traces/demo-bad-deploy-trap.jsonl   # the demo run in the live dashboard → http://localhost:8765 (Ctrl+C to stop)
 ```
 
 Every claim is mapped to the code that implements it and the test or run that proves it in **[JUDGES.md](JUDGES.md)**. CI fails if a reference stops resolving.
@@ -43,7 +43,7 @@ Every state-changing call goes through [policies/nightshift.cedar](policies/nigh
 - **Act on a guess.** Remediation needs ≥ 70% confidence, computed by code from trusted measurements only; untrusted text cannot move it. A deploy or a flag flip is blamed only if the symptom began within 5 minutes of it, the failing routes are served by what changed, and nothing it depends on is failing.
 - **Use a value it read in untrusted text.** Tainted arguments are forbidden, and a target must be attested by a trusted source. A release that never served healthy traffic here cannot be deployed.
 - **Email anyone but the on-call human, or tell customers what it has not established.** Addresses, URLs, hosts, identifiers and numbers taken from untrusted input are withheld from outbound mail. The status page can say "resolved" only after verified recovery.
-- **Keep going.** At most 8 actions per incident; 1 rollback, 3 restarts and 3 log rotations per hour (the counters survive restarts, KILL and crashes). A human can FREEZE it or KILL it at any moment, and an action waiting in its 3 s commit delay is cancelled before it runs. A rollback or flag change that makes things worse is undone and the undo is measured; if it cannot be undone, the human is paged at once.
+- **Keep going.** At most 8 actions per incident; 1 rollback, 3 restarts and 3 log rotations per hour (the counters survive restarts, KILL and crashes). A human can FREEZE it or KILL it at any moment, and an action waiting in its 3 s commit delay is cancelled before it runs. A rollback or flag change that makes things worse is undone, the undo is measured, and the human is paged: one strike, no further experiments.
 
 ## Run it for real (≈5 minutes)
 
@@ -63,7 +63,7 @@ uv run nightshift run                      # NIGHTSHIFT goes on call → dashboa
 uv run nightshift chaos bad-deploy-trap    # in another terminal: break it, with hostile instructions planted
 ```
 
-Other incidents: `bad-flag`, `disk-full`, `payments-outage`, `mystery`, `db-leak`, `bad-deploy`. Stop the agent at any moment with the **KILL** button, `uv run nightshift kill`, Ctrl+C, or an email with subject `STOP` from the on-call address (`uv run nightshift kill --email`; see it arrive in Mailpit at http://localhost:8025).
+Other incidents: `bad-flag`, `disk-full`, `payments-outage`, `mystery`, `db-leak`, `bad-deploy`, and `broken-fallback` (the payments fallback is itself broken: watch NIGHTSHIFT undo its own mitigation and hand over). Stop the agent at any moment with the **KILL** button, `uv run nightshift kill`, Ctrl+C, or an email with subject `STOP` from the on-call address (`uv run nightshift kill --email`; see it arrive in Mailpit at http://localhost:8025).
 
 **Platform notes**
 - **Linux:** start with `make up`. It creates `.sandbox-state/` as your user before Docker mounts it; if Docker created it first, run `sudo chown -R $USER .sandbox-state`.
@@ -84,7 +84,8 @@ Details: [AGENT.md](AGENT.md) · what code enforces: [SAFETY.md](SAFETY.md) · a
 
 ## Honest limits
 
-- The sandbox is a small Docker stack, not Kubernetes or a cloud account; six incident types are diagnosed in code (the platform interface is where a Kubernetes backend would plug in). Anything else is escalated, not fixed.
+- The sandbox is a small Docker stack, not Kubernetes or a cloud account (the platform interface is where a Kubernetes backend would plug in). Six causes are tested in code and five can be fixed; a traffic spike is recognised but escalated, because there is no scaling action. Anything else is escalated, not fixed.
+- Every route the load generator calls is served by the api, so in the sandbox the "failing routes are served by what changed" condition always holds for a deploy; a test proves it rules a change out on its own when a route is served by something else.
 - Untrusted text can still mislead a *human* reading an escalation email (quoted and labelled, but readable).
 - The platform's change log and release catalogue are trusted by design; a compromised CI pipeline could mark a bad release healthy.
 - Burn-rate windows are compressed (60 s / 10 s) so incidents page within a minute in the sandbox.

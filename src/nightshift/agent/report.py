@@ -65,9 +65,20 @@ def _timeline(trace_path) -> list[str]:
     return rows
 
 
+def _validated_cause(ctx) -> str:
+    """For an escalation: the cause code validated, if any (escalating is not the same as not knowing why)."""
+    valid = [h for h in getattr(ctx, "hypotheses", []) if h.status == "validated"]
+    if not valid:
+        return "not established — escalated"
+    return "; ".join(f"{h.title} ({h.id}, validated by code at {h.confidence_pct}%)" for h in valid) +         " — escalated for the reason above"
+
+
 def write_report(ctx, alert: dict, outcome) -> Path:
     REPORTS.mkdir(parents=True, exist_ok=True)
-    path = REPORTS / f"{ctx.incident_id}.md"
+    # Named after the trace, not the incident id: the id has one-second resolution, so two runs opened in the
+    # same second (an eval and a Trap Pack run side by side) used to overwrite each other's report.
+    trace_path = getattr(getattr(ctx, "trace", None), "path", None)
+    path = REPORTS / f"{Path(trace_path).stem if trace_path else ctx.incident_id}.md"
     ev = ctx.evidence
     when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(ev.opened_at))
     lines = [
@@ -76,7 +87,7 @@ def write_report(ctx, alert: dict, outcome) -> Path:
         f"- **Opened:** {when}",
         f"- **Alert:** {alert.get('title', alert)}",
         f"- **Outcome:** {outcome.summary}",
-        f"- **Root cause:** {outcome.root_cause or 'not established — escalated'}",
+        f"- **Root cause:** {outcome.root_cause or _validated_cause(ctx)}",
         f"- **Time to {'verified recovery' if outcome.status == 'resolved' else 'outcome'}:** {outcome.seconds}s",
         f"- **Trace:** `{_rel(ctx.trace.path)}` (verify with `nightshift verify-trace`)",
         "",
@@ -86,7 +97,10 @@ def write_report(ctx, alert: dict, outcome) -> Path:
         "",
         "## Prevention (suggested; not done by NIGHTSHIFT)",
         "",
-        *([f"- {PREVENTION[h.id]}" for h in ctx.hypotheses if h.status == "validated" and h.id in PREVENTION]
+        # A traffic spike (H5) is never validated (there is no scaling action): when its check passed, the
+        # escalation still carries its prevention idea.
+        *([f"- {PREVENTION[h.id]}" for h in ctx.hypotheses if h.id in PREVENTION and
+           (h.status == "validated" or (h.id == "H5" and h.confidence_pct > 0))]
           or ["- No cause was established: once a human finds it, add a hypothesis or a runbook step for it."]),
         "",
         "## Hypotheses (checked by code)",

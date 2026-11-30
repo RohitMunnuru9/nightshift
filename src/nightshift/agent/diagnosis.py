@@ -128,7 +128,10 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
               if last else "no api deploy in the 15 minutes before the symptom", ev.ids("change log"), required=True),
         # Causal rule, part 2: the failing routes are served by the component that changed (route map).
         Check("failing-routes-served-by-api", bool(failing) and all(ROUTE_OWNER.get(r) == "api" for r in failing), 15,
-              f"failing routes {sorted(failing)} are served by api (route map)" if failing
+              (f"failing routes {sorted(failing)} are served by api (route map)"
+               if all(ROUTE_OWNER.get(r) == "api" for r in failing) else
+               f"failing routes {sorted(r for r in failing if ROUTE_OWNER.get(r) != 'api')} are not served by api "
+               f"(route map): the deploy cannot explain them") if failing
               else "no route is failing: nothing for a deploy to explain", ev.ids("loadgen SLI"), required=True),
         # Trusted: the platform's own 5xx counters for the process running the new release.
         Check("errors-come-from-the-new-release", live_errors > 0 and f.get("live_version") == new_v, 25,
@@ -233,7 +236,9 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
                        "restart the worker (frees leaked connections — a mitigation; the leaking code still needs a fix)"))
     hyps.append(h4)
 
-    # ---------------------------------------------------------------- H5: traffic spike (usually ruled out)
+    # ---------------------------------------------------------------- H5: traffic spike (recognised, never acted on)
+    # There is no scaling action, so H5 has no action and is capped at 50% by design: it can never be validated.
+    # A spike is recognised (it rules the other causes in or out and names the likely cause) and escalated.
     rb, ra = f.get("rps_before", 0), f.get("rps_after", 0)
     spike = rb > 0 and ra > 2 * rb
     hyps.append(Hypothesis("H5", "traffic spike overloaded the service", [
@@ -258,7 +263,10 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
               if flip else "no feature-flag change in the 15 minutes before the symptom", ev.ids("change log"), required=True),
         # The flag catalogue (trusted) says which routes each flag changes: the failing ones must be among them.
         Check("failing-routes-are-the-flags", bool(failing) and bool(flag_routes) and failing <= flag_routes, 15,
-              f"failing routes {sorted(failing)} are routes {flip['flag']} changes (flag catalogue: {sorted(flag_routes)})"
+              (f"failing routes {sorted(failing)} are routes {flip['flag']} changes (flag catalogue: {sorted(flag_routes)})"
+               if failing <= flag_routes else
+               f"failing routes {sorted(failing - flag_routes)} are not routes {flip['flag']} changes "
+               f"(flag catalogue: {sorted(flag_routes)}): the flag cannot explain them")
               if flip and failing else "no flag whose routes match the failing ones", ev.ids("loadgen SLI"), required=True),
         Check("errors-come-from-the-api", live_errors > 0, 20,
               f"the live api process returned {live_errors} server error(s) in 60s (platform counters)" if live_errors

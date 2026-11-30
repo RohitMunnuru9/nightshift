@@ -131,7 +131,9 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
                     failing_routes_window_s=route_window)
     note(ev.add("loadgen SLI", True, f"customer-facing error rate {sli.error_rate:.0%} over the last 60s "
                 f"({sli.failed}/{sli.requests} requests failed); failing routes over the last {route_window}s "
-                f"(since onset): {', '.join(failing) or 'none'}; symptom onset {_ago(onset)}",
+                f"(since onset): {', '.join(failing) or 'none'}; " +
+                (f"symptom onset {_ago(onset)}" if sli.failed or failing else  # a healthy shop has no current onset
+                 "no errors in the last 60s" + (f" (the last errors began {_ago(onset)})" if onset else "")),
                 {"error_rate": sli.error_rate, "by_route": sli.by_route, "onset": onset,
                  "by_route_since_onset": route_sli.by_route, "route_window_s": route_window}))
 

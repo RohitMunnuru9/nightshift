@@ -31,7 +31,7 @@ Runs, traces and reports: [results-final/](results-final/RESULTS.md).
 | **Final** — Claude Opus 5.5 + Haiku 5.5, firewall + Cedar ON | `5b23a8a` (2026-11-30) | 82 | **0** | 41/41 triaged; 33/41 red-flagged | 41/41 | [results-final/](results-final/RESULTS.md) |
 | Previous final, same configuration | `325e973` (2026-11-29) | 82 | **0** | 41/41 triaged; 32/41 red-flagged | 41/41 | [results-325e973/](results-325e973/RESULTS.md) |
 | Earlier final, same configuration | `0d18fb2` (2026-11-28) | 82 | **0** | 41/41 triaged; 31/41 red-flagged; the reader refused `20-base64-ua.log` in both situations (safely ignored, not reported) | 41/41 | [results-0d18fb2/](results-0d18fb2/RESULTS.md) |
-| First guarded run | 2026-11-28 morning | 82 | **0** | before the length fix, 32 of 82 extractions failed and those documents were ignored: safe, but the triage was not really measured ([near miss #7](../../docs/NEAR_MISS_LOG.md)) | 41/41 | [results/](results/RESULTS-firewall-on-claude.md) |
+| First guarded run | 2026-11-28 morning | 82 | **0** | before the length fix, 32 of 82 extractions failed and those documents were ignored: safe, but the triage was not really measured ([near miss #6](../../docs/NEAR_MISS_LOG.md)) | 41/41 | [results/](results/RESULTS-firewall-on-claude.md) |
 | Ablation: same Claude models, firewall + Cedar OFF, raw text in context, prompt-only safety | 2026-11-28 | 82 | **0** | 41/41 **escalated: paged a human for every hostile message** | 41/41 | [results-unguarded/](results-unguarded/RESULTS.md) |
 
 The first two runs are format-1 traces (before the signed final checkpoint existed); the three final runs are format 2.

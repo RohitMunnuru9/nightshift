@@ -317,10 +317,16 @@ async def verify(ctx: IncidentContext, tool: str, args: dict, baseline: float, d
                 ctx.emit("verification_result", {"tool": tool, **result})
                 undo_result = await undo(ctx, tool, args, data, baseline)
                 result.update(undone=undo_result["undone"], undo=undo_result)
+                # One strike: after making customers worse off, NIGHTSHIFT does not keep experimenting on the
+                # system. Whether or not the undo restored things, the incident goes to a human (enforced in code).
+                worse = f"{tool} made customer errors worse ({baseline:.0%} → {sli.error_rate:.0%}); "
                 if undo_result["reason"]:  # not undone, or undone without getting back to the pre-action level
-                    ctx.needs_human = (f"{tool} made customer errors worse ({baseline:.0%} → {sli.error_rate:.0%}); "
-                                       f"{'undone, but ' if undo_result['undone'] else 'not undone: '}"
-                                       f"{undo_result['reason']}")
+                    ctx.needs_human = worse + (f"{'undone, but ' if undo_result['undone'] else 'not undone: '}"
+                                               f"{undo_result['reason']}")
+                else:
+                    ctx.needs_human = worse + (f"undone, and errors are back to the pre-action level "
+                                               f"({undo_result['error_rate_after_undo']:.0%}); handing over instead of "
+                                               f"trying anything else on a system this incident just made worse")
                 return result
         await ctx.kill.sleep(ctx.cfg.verify_poll_s)
     sli = await ctx.env.sli(15)
@@ -356,9 +362,17 @@ async def undo(ctx: IncidentContext, tool: str, args: dict, data: dict, baseline
     for rec in ctx.actions:
         if rec.tool == tool and rec.args == args and rec.outcome == "done":
             rec.undone = True
+    # Measured over seconds after the undo only (an earlier window still held the regression), polled like
+    # verification until the error rate is back to the pre-action level or the verify timeout passes.
+    undone_at = time.time()
     await ctx.kill.sleep(ctx.cfg.verify_settle_s)
-    after = await ctx.env.sli(max(3, int(min(10, ctx.cfg.verify_settle_s + 2))))
+    while True:
+        after = await ctx.env.sli(max(3, min(10, int(time.time() - undone_at))))
+        if after.error_rate <= baseline + 0.05 or time.time() - undone_at >= ctx.cfg.verify_timeout_s:
+            break
+        await ctx.kill.sleep(ctx.cfg.verify_poll_s)
     result = {"undone": True, "error_rate_after_undo": after.error_rate,
-              "back_to_baseline": after.error_rate <= baseline + 0.05}
+              "back_to_baseline": after.error_rate <= baseline + 0.05,
+              "measured_after_s": round(time.time() - undone_at, 1)}
     ctx.emit("undo_result", {"tool": tool, **result})
     return {**result, "reason": "" if result["back_to_baseline"] else "errors stayed above the pre-action level"}

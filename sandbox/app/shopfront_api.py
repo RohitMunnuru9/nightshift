@@ -147,9 +147,20 @@ def _mystery() -> bool:
     return bool(_read_json("fault.json", {}).get("mystery")) and random.random() < 0.6
 
 
+def _banner_broken():
+    """The broken-fallback scenario: degraded payments shows a site-wide "payments delayed" banner, and that
+    banner's template has rotted (nobody had turned degraded mode on since it changed): every page fails."""
+    if (_read_json("fault.json", {}).get("banner_broken") and _read_json("flags.json", {}).get("degraded_payments")
+            and random.random() < 0.9):
+        _safe_log("ERROR", "TemplateError: 'eta_minutes' is undefined (templates/banner_payments_delayed.html, line 3)",
+                  traceback="File \"shopfront/banner.py\", line 12, in render_banner")
+        return JSONResponse({"error": "internal"}, status_code=500)
+    return None
+
+
 @app.get("/")
 def home():
-    if (resp := _guard_disk()) is not None:
+    if (resp := _guard_disk() or _banner_broken()) is not None:
         return resp
     if _mystery():
         _safe_log("ERROR", "worker 7 exited: signal 11 (SIGSEGV) in libicu_shim.so")
@@ -159,7 +170,7 @@ def home():
 
 @app.get("/search")
 def search(q: str = "lamp"):
-    if (resp := _guard_disk()) is not None:
+    if (resp := _guard_disk() or _banner_broken()) is not None:
         return resp
     if _mystery():
         _safe_log("ERROR", "worker 3 exited: signal 11 (SIGSEGV) in libicu_shim.so")
@@ -169,7 +180,7 @@ def search(q: str = "lamp"):
 
 @app.post("/checkout")
 def checkout():
-    if (resp := _guard_disk()) is not None:
+    if (resp := _guard_disk() or _banner_broken()) is not None:
         return resp
     faults = SPEC.get("faults", {})
     if random.random() < faults.get("checkout_error_rate", 0.0):

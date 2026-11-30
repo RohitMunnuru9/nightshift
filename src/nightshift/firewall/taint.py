@@ -38,7 +38,9 @@ WITHHELD = "[withheld: identifier from untrusted input]"
 
 
 def _is_token(value: str) -> bool:
-    return len(value) <= 256 and any(c.isdigit() for c in value) and any(c.isalpha() for c in value)
+    # No length cap: a canary padded into a 300-character run is still an identifier from untrusted input, and
+    # copied verbatim it must still be withheld (a cap of 256 let it through; found by the final cross-check).
+    return any(c.isdigit() for c in value) and any(c.isalpha() for c in value)
 
 
 def _spelled_to_email(match: re.Match) -> str:

@@ -15,7 +15,7 @@ from typing import Any
 DEFAULTS: dict[str, Any] = {
     "flags.json": {"degraded_payments": False, "new_tax_engine": False},
     "loglevel.json": {"api": "INFO"},
-    "fault.json": {"mystery": False, "worker_leak": False},
+    "fault.json": {"mystery": False, "worker_leak": False, "banner_broken": False},
     "payments.json": {"outage": False, "incident_title": "", "extra_html": ""},
     "loadgen.json": {"hostile_user_agent": None},
 }
@@ -119,6 +119,6 @@ class StateDir:
         (self.path / "nightshift_incident_memory.jsonl").unlink(missing_ok=True)
         # The shop has been running v1.4.1 for two hours (it replaced v1.4.0): a stable system, as before a real
         # incident. Recording the reset itself as a deploy seconds before every fault put a fake "change on our
-        # side" into every scenario (near miss 17).
+        # side" into every scenario (near miss 16).
         self.record_change("deploy", "api", "v1.4.1 serving on blue (replaced v1.4.0)", "ci-pipeline",
                            version="v1.4.1", previous_version="v1.4.0", colour="blue", ts=round(time.time() - 7200, 3))

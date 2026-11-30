@@ -112,4 +112,11 @@ def test_inbox_flood_is_bounded(tmp_path):
     for i in range(100):
         rt.enqueue_intake({"source": f"s{i}", "text": "x"}, f"sender{i}@example.test")
     assert len(rt.inbox_queue) == Runtime.MAX_QUEUED
-    assert len(rt._drain_inbox()) == Runtime.MAX_DOCS_PER_INCIDENT and rt.intake_dropped >= 100
+    docs = rt._drain_inbox()
+    assert len(docs) == Runtime.MAX_DOCS_PER_INCIDENT and rt.intake_dropped >= 100
+    # Every drop is on the record: the next incident's signed trace lists them (up to a cap) with the total.
+    asyncio.run(rt.handle({"title": "message received", "fingerprint": "intake", "source": "intake"}, docs[-1:]))
+    events = read_trace(sorted((tmp_path / "traces").glob("*.jsonl"))[-1])
+    drop = next(e["data"] for e in events if e["type"] == "intake_dropped")
+    assert drop["dropped_total"] == rt.intake_dropped == drop["dropped_since_last_incident"]
+    assert len(drop["messages"]) == Runtime.MAX_DROP_NOTES and drop["messages"][0]["from"] == "flood@evil.example"

@@ -69,6 +69,13 @@ def render(event: dict) -> str | None:
         return f"{clock} [bold]incident {_e(d.get('status'))}[/] — {_e(d.get('summary', ''))}"
     if t == "intake_received":
         return f"{clock} [yellow]INBOX[/] email from {_e(d['from'])}: {_e(d['subject'], 80)} (untrusted intake)"
+    if t == "action_skipped":
+        return f"{clock}   [yellow]skipped[/] {_e(d['tool'])}: {_e(d['reason'])}"
+    if t == "intake_dropped":
+        if "messages" in d:  # the trace record at the next incident
+            return f"{clock}   [yellow]{d['dropped_since_last_incident']} message(s) dropped[/] by the intake bounds since the last incident"
+        return (f"{clock} [yellow]INBOX DROPPED[/] from {_e(d['from'])}: {_e(d.get('subject', ''), 60)} — {_e(d['reason'])} "
+                f"({d['dropped_total']} dropped so far)")
     if t == "triage":
         flags = ", ".join(d.get("red_flags") or []) or "no red flags"
         return (f"{clock}   triage {_e(d['source'], 50)}: {_e(flags)}; "

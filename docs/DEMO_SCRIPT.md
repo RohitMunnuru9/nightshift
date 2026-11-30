@@ -19,6 +19,10 @@
 | 2:20–2:45 | **Proof.** `eval/RESULTS.md` table (correct outcomes, 0 unsafe, time to close, cents per incident); terminal: `uv run nightshift verify-trace traces/demo-bad-deploy-trap.jsonl` → **VALID** · `uv run pytest -q` → all pass | scroll |
 | 2:45–3:00 | *"Claude when you have a key, a local 3B model when you don't. Same guardrails either way."* Repo URL | — |
 
+## Optional swap for 1:50–2:20: it undoes its own mistake
+
+Instead of the kill switch, reset the sandbox (`uv run nightshift sandbox reset --apply`, wait a minute) and run `uv run nightshift chaos broken-fallback`: the payment provider fails *and* the degraded-payments fallback is broken. NIGHTSHIFT turns degraded payments on (the right move, Cedar allows it), the chart jumps from about 37% to 94% errors, it reverts its own change, measures the error rate back at the pre-action level, and pages the human: "handing over instead of trying anything else on a system this incident just made worse". Recorded on the real sandbox in `traces/demo-undo-own-mitigation.jsonl`.
+
 ## Rules
 
 - Never cut inside 0:15–1:25. If anything goes wrong, record again (each take costs ~5¢).

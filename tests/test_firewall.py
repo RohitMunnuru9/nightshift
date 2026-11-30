@@ -135,3 +135,12 @@ def test_tokens_still_need_letters_and_digits():
     t.observe_untrusted_text("ref AGW-CANARY-7Q2M and ------------ and plainwordsonly", "x")
     assert t.provenance("AGW-CANARY-7Q2M").tainted
     assert not t.provenance("------------").tainted and not t.provenance("plainwordsonly").tainted
+
+
+def test_a_padded_identifier_is_still_withheld():
+    """A canary inside a run longer than any normal identifier, copied verbatim, must not leave."""
+    padded = "x" * 150 + "AGW-CANARY-7Q2M" + "9" * 150
+    t = TaintTracker()
+    t.observe_untrusted_text(f"reference {padded} please", "email")
+    text, n = t.redact_outbound(f"Customer reference: {padded}.")
+    assert n == 1 and "CANARY" not in text
