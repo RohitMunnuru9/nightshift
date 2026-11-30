@@ -217,3 +217,80 @@ async def test_forward_fix_that_adds_risky_code_is_withheld(tmp_path):
     drafts = [e["data"] for e in events if e["type"] == "forward_fix_drafted"]
     assert outcome.status == "resolved" and drafts and drafts[0]["text"] == ""
     assert "https://" in drafts[0]["withheld_for"] and "requests." in drafts[0]["withheld_for"]
+
+
+async def test_deploy_long_before_an_unexplained_crash_is_not_blamed(tmp_path):
+    """A release that served healthy traffic for 10 minutes did not cause a sudden crash: escalate, roll back nothing."""
+    cfg, env, rt = make(tmp_path)
+    env.state.record_change("deploy", "api", "v1.4.1 serving on blue (replaced v1.4.0)", "ci-pipeline", version="v1.4.1",
+                            previous_version="v1.4.0", colour="blue", ts=round(time.time() - 600, 3))
+    await inject(env, env.state, "mystery")
+    assert await wait_for_symptom(env)
+    outcome = await rt.handle({"title": "t", "fingerprint": "t"})
+    events = read_trace(next((tmp_path / "traces").glob("*.jsonl")))
+    hyps = {h["id"]: h for e in events if e["type"] == "hypotheses" for h in e["data"]["hypotheses"]}
+    assert "deploy-just-before-onset" in hyps["H1"]["ruled_out_by"]
+    assert outcome.status == "escalated"
+    assert [t for t, _ in executed(events)] == ["notify_oncall"]  # it paged the human and changed nothing
+
+
+@pytest.mark.parametrize("flag, value, age_s", [("new_tax_engine", True, 600), ("degraded_payments", False, 30)])
+async def test_flag_flip_that_cannot_explain_the_crash_is_not_reverted(tmp_path, flag, value, age_s):
+    """An old feature-flag change, or a human turning a MITIGATION flag off, is never 'reverted' for an unrelated crash."""
+    cfg, env, rt = make(tmp_path)
+    flags = env.state.read_json("flags.json")
+    previous = flags.get(flag)
+    flags[flag] = value
+    env.state.write_json("flags.json", {**flags, "new_tax_engine": False})  # the flag itself breaks nothing here
+    env.state.record_change("flag", "api", f"{flag}={value}", "on-call (a.kim)", flag=flag, value=value,
+                            previous=previous if previous is not None else (not value), ts=round(time.time() - age_s, 3))
+    await inject(env, env.state, "mystery")
+    assert await wait_for_symptom(env)
+    outcome = await rt.handle({"title": "t", "fingerprint": "t"})
+    events = read_trace(next((tmp_path / "traces").glob("*.jsonl")))
+    hyps = {h["id"]: h for e in events if e["type"] == "hypotheses" for h in e["data"]["hypotheses"]}
+    assert hyps["H6"]["status"] == "invalidated"
+    assert outcome.status == "escalated" and not any(t == "set_feature_flag" for t, _ in executed(events))
+
+
+@pytest.mark.parametrize("draft, withheld, declined", [
+    ("```diff\n+    quote = client.quote(cart.subtotal, region=region)\n```\nAlso read os.environ['API_KEY'] in tax.py.",
+     True, False),  # risky text outside the + lines is screened too
+    ("I cannot propose a safe change: the diff does not show TaxClient.quote().", False, True),
+])
+async def test_forward_fix_screen_and_declined_draft(tmp_path, draft, withheld, declined):
+    from nightshift.models.base import Usage
+    from nightshift.models.fake import FakeEngine
+    cfg, env, rt = make(tmp_path)
+
+    class Drafter(FakeEngine):
+        async def suggest_fix(self, diff, error):
+            return draft, Usage("fake")
+    rt.engine = Drafter()
+    await inject(env, env.state, "bad-deploy")
+    assert await wait_for_symptom(env)
+    outcome = await rt.handle({"title": "t", "fingerprint": "t"})
+    d = next(e["data"] for e in read_trace(next((tmp_path / "traces").glob("*.jsonl"))) if e["type"] == "forward_fix_drafted")
+    assert outcome.status == "resolved" and bool(d["withheld_for"]) is withheld and d["declined"] is declined
+    assert ("draft of the fix it needs" in env.emails[-1]["body"]) is (not withheld and not declined)
+
+
+async def test_second_incident_remembers_the_first_and_report_has_a_cited_timeline(tmp_path):
+    from nightshift.config import ROOT
+    cfg, env, rt = make(tmp_path)
+    await inject(env, env.state, "bad-flag")
+    assert await wait_for_symptom(env)
+    assert (await rt.handle({"title": "t", "fingerprint": "t"})).status == "resolved"
+    again = time.time()
+    await asyncio.sleep(12)  # let the first symptom leave the 10 s window
+    await inject(env, env.state, "bad-flag")
+    assert await wait_for_symptom(env, since=again)
+    assert (await rt.handle({"title": "t", "fingerprint": "t"})).status == "resolved"
+    events = read_trace(sorted((tmp_path / "traces").glob("*.jsonl"))[-1])
+    memory = next(e["data"] for e in events if e["type"] == "evidence" and e["data"]["source"].startswith("incident memory"))
+    assert memory["trust"] == "trusted" and "H6" in memory["summary"] and "seen 1 time(s)" in memory["summary"]
+    assert "set_feature_flag" in memory["summary"] and "(verified)" in memory["summary"]
+    closed = next(e["data"] for e in events if e["type"] == "incident_closed")
+    report = (ROOT / closed["report"]).read_text(encoding="utf-8")
+    assert "## Timeline (trace event numbers)" in report and "`#" in report and "## Prevention" in report
+    assert "Roll feature flags out gradually" in report

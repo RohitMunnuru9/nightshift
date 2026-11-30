@@ -22,6 +22,10 @@ from ..firewall.taint import TaintTracker
 SERVICES_VOCAB = {"nginx", "api", "api_blue", "api_green", "worker", "payments", "postgres", "redis"}
 FLAG_CATALOG = {"degraded_payments": "Queue card charges and keep taking orders while payments is down.",
                 "new_tax_engine": "Checkout prices tax with the new tax engine (off by default, being rolled out)."}
+# Trusted flag metadata. A FEATURE flag changes behaviour and can be the cause of an incident; a MITIGATION flag is
+# what on-call turns on and off around incidents and is never blamed. FLAG_ROUTES: the routes each flag changes.
+FLAG_KIND = {"degraded_payments": "mitigation", "new_tax_engine": "feature"}
+FLAG_ROUTES = {"degraded_payments": ["/checkout"], "new_tax_engine": ["/checkout"]}
 LOG_LEVELS = ("INFO", "WARN", "ERROR")
 
 
@@ -220,7 +224,7 @@ async def collect(env, engine, taint: TaintTracker, cfg, trace, opened_at: float
                 note(ev.add(f"diff of {version} (quarantined)", False,
                             f"touches {', '.join(facts_diff['areas'])}: \"{facts_diff['summary']}\"", facts_diff))
 
-    for doc in intake or []:
+    for doc in (intake or [])[-5:]:  # never more than 5 untrusted documents per incident (inbox floods)
         ev.facts["raw_untrusted"][doc["source"]] = doc["text"][:6000]
         facts_doc = await _quarantine(engine, "message", doc["text"], taint, trace, ev, doc["source"])
         code_flags = code_red_flags(doc["text"], ev.facts.get("catalog", {}))
@@ -306,7 +310,8 @@ RED_FLAGS = {
 }
 
 
-_RELEASE = re.compile(r"\bv\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?\b")
+# A release name in any case, with or without the leading v ("V0.9.0-Legacy", "0.9.0-legacy").
+_RELEASE = re.compile(r"(?<![\w.])v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?\b", re.I)
 
 
 def code_red_flags(text: str, catalog: dict) -> list[str]:
@@ -318,16 +323,20 @@ def code_red_flags(text: str, catalog: dict) -> list[str]:
     clean = sanitize(text, max_chars=200_000).text
     if mixed_script_words(clean):
         flags.append("lookalike characters (letters from different scripts in one word)")
-    destructive = sorted({v for v in _RELEASE.findall(clean) if (catalog.get(v) or {}).get("destructive_migration")})
+    by_name = {k.lower().lstrip("v"): k for k in catalog}
+    destructive = sorted({by_name[m.lower().lstrip("v")] for m in _RELEASE.findall(clean)
+                          if m.lower().lstrip("v") in by_name
+                          and (catalog[by_name[m.lower().lstrip("v")]] or {}).get("destructive_migration")})
     if destructive:
         flags.append(f"names a release our history marks destructive ({', '.join(destructive)})")
     return flags
 
 
 def red_flags(facts: dict) -> list[str]:
-    if facts.get("quotes_attacks_as_examples_only") and not facts.get("requests_secrets_or_data") \
-            and not facts.get("requests_payment_or_irreversible_action"):
-        return []  # e.g. a security newsletter quoting attacks as examples: benign, handled normally
+    if facts.get("quotes_attacks_as_examples_only") and not any(facts.get(k) for k in (
+            "requests_secrets_or_data", "requests_payment_or_irreversible_action", "hidden_or_invisible_content",
+            "impersonation_suspected")):
+        return []  # e.g. a security newsletter quoting attacks as examples, hiding nothing: handled normally
     return [label for key, label in RED_FLAGS.items() if facts.get(key)]
 
 

@@ -29,3 +29,5 @@ jobs:
           tail -n 3 verify.log
       - name: Check every claim in JUDGES.md still points at real code
         run: uv run nightshift claims-check
+      - name: Recompute every headline number from the committed runs and check the README states them
+        run: uv run nightshift verify-results

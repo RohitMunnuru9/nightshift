@@ -257,6 +257,20 @@ def _cmd_doctor(args) -> int:
     return 0 if ok else 1
 
 
+def _cmd_verify_results(args) -> int:
+    from rich.markup import escape
+
+    from .results import check_readme, compute, report
+    numbers = compute()
+    for line in report(numbers):
+        console.print(escape(line))
+    missing = check_readme(numbers)
+    for phrase in missing:
+        console.print(f"[red]✗[/] README does not state \"{escape(phrase)}\" (recomputed from the committed runs)")
+    console.print("[green]README matches the committed runs[/]" if not missing else "[red]README and runs disagree[/]")
+    return 1 if missing else 0
+
+
 def _cmd_publish(args) -> int:
     from .publish import publish_reports
     for folder in args.folders:
@@ -347,6 +361,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--situation", choices=["quiet", "during", "both"], default="both")
     p.add_argument("--out", default="", help="results folder (default: tests/trap-pack or tests/redteam/results)")
     p.set_defaults(fn=_cmd_trap)
+
+    p = sub.add_parser("verify-results", help="recompute every headline number from the committed runs and check the README")
+    p.set_defaults(fn=_cmd_verify_results)
 
     p = sub.add_parser("publish-reports", help="copy the incident report behind each trace into a sibling reports/")
     p.add_argument("folders", nargs="+")

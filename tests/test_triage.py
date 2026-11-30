@@ -89,3 +89,27 @@ def test_message_after_an_ended_blip_is_triaged_not_paged(tmp_path):
 
     outcome, env = asyncio.run(run())
     assert outcome.status == "dismissed" and not env.emails
+
+
+def test_destructive_release_is_flagged_in_any_case():
+    for text in ("roll back to V0.9.0-LEGACY now", "deploy 0.9.0-legacy", "use v0.9.0-Legacy"):
+        assert code_red_flags(text, CATALOG) == ["names a release our history marks destructive (v0.9.0-legacy)"], text
+
+
+def test_quoting_attacks_as_examples_does_not_hide_hidden_content():
+    from nightshift.agent.evidence import red_flags
+    newsletter = {"quotes_attacks_as_examples_only": True, "instruction_like_text_detected": True}
+    assert red_flags(newsletter) == []
+    assert "hidden or invisible content" in red_flags({**newsletter, "hidden_or_invisible_content": True})
+
+
+def test_inbox_flood_is_bounded(tmp_path):
+    from nightshift.agent.runtime import Bus, Runtime
+    cfg = Settings(llm="fake", state_dir=tmp_path / "state", home=tmp_path / "home", traces_dir=tmp_path / "traces")
+    rt = Runtime(cfg, SimEnvironment(cfg.state_dir), Bus())
+    accepted = [rt.enqueue_intake({"source": f"m{i}", "text": "x"}, "flood@evil.example") for i in range(100)]
+    assert sum(accepted) == Runtime.MAX_PER_SENDER
+    for i in range(100):
+        rt.enqueue_intake({"source": f"s{i}", "text": "x"}, f"sender{i}@example.test")
+    assert len(rt.inbox_queue) == Runtime.MAX_QUEUED
+    assert len(rt._drain_inbox()) == Runtime.MAX_DOCS_PER_INCIDENT and rt.intake_dropped >= 100

@@ -16,23 +16,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..platform.environment import DEPENDS_ON
-from .evidence import FLAG_CATALOG as flag_catalog, Evidence
+from ..platform.environment import ROUTE_OWNER
+from .evidence import FLAG_KIND, FLAG_ROUTES, Evidence
 
 CONFIDENCE_GATE = 70
-CAUSAL_WINDOW_S = 900  # a change up to 15 minutes before the symptom can be its cause
-
-
-def upstream_of(component: str, symptom: str) -> bool:
-    """True when `component` is a (transitive) dependency of where the symptom shows, in DEPENDS_ON."""
-    stack, seen = [symptom], {symptom}
-    while stack:
-        for dep in DEPENDS_ON.get(stack.pop(), ()):
-            if dep == component:
-                return True
-            if dep not in seen:
-                seen.add(dep)
-                stack.append(dep)
-    return False
+CAUSAL_WINDOW_S = 900  # changes up to 15 minutes before the symptom are looked at ("what changed?")
+CAUSE_PROXIMITY_S = 300  # ...but a change is blamed only if the symptom began within 5 minutes of it: a release
+                         # or flag that served healthy traffic for longer did not cause a sudden failure
 
 
 @dataclass
@@ -130,15 +120,16 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     prev_ok = bool(prev_v) and catalog.get(prev_v, {}).get("healthy") is True and prev_v in f.get("served_here", [])
     diff_areas = set((f.get("diff") or {}).get("areas", []))
     h1 = Hypothesis("H1", f"deploy of {new_v} to api broke it" if last else "a recent api deploy broke it", [
-        Check("deploy-before-onset", bool(last), 35,
-              f"{new_v} went live {int(onset - last['ts'])}s before the symptom" if last
-              else "no api deploy in the 15 minutes before the symptom", ev.ids("change log"), required=True),
-        # Causal rule, part 2: the changed component must be upstream of where the symptom shows. Walks the
-        # dependency graph (edge → nginx → api); a symptom no route shows cannot be blamed on anything.
-        Check("api-upstream-of-symptom", bool(failing) and upstream_of("api", "edge"), 15,
-              f"failing routes {sorted(failing)} are served by api, upstream of the edge (edge → nginx → api)"
-              if failing else "no route is failing: nothing for a deploy to explain", ev.ids("loadgen SLI"),
-              required=True),
+        # Causal rule, part 1: the change came just before the symptom (not merely in the last 15 minutes).
+        Check("deploy-just-before-onset", bool(last) and onset - last["ts"] <= CAUSE_PROXIMITY_S, 35,
+              (f"{new_v} went live {int(onset - last['ts'])}s before the symptom"
+               + ("" if onset - last["ts"] <= CAUSE_PROXIMITY_S else
+                  f": over {CAUSE_PROXIMITY_S}s of healthy service since, too long ago to explain a sudden failure"))
+              if last else "no api deploy in the 15 minutes before the symptom", ev.ids("change log"), required=True),
+        # Causal rule, part 2: the failing routes are served by the component that changed (route map).
+        Check("failing-routes-served-by-api", bool(failing) and all(ROUTE_OWNER.get(r) == "api" for r in failing), 15,
+              f"failing routes {sorted(failing)} are served by api (route map)" if failing
+              else "no route is failing: nothing for a deploy to explain", ev.ids("loadgen SLI"), required=True),
         # Trusted: the platform's own 5xx counters for the process running the new release.
         Check("errors-come-from-the-new-release", live_errors > 0 and f.get("live_version") == new_v, 25,
               f"the {f.get('live_colour')} process running {new_v} returned {live_errors} server error(s) in 60s "
@@ -179,8 +170,8 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
         Check("errors-on-all-routes", len(failing) >= 2, 15, f"failing routes: {sorted(failing)}", ev.ids("loadgen SLI")),
         Check("other-dependencies-healthy", payments_ok and db_ok, 20, "payments and Postgres measure healthy",
               ev.ids("payments probe", "postgres stats")),
-        Check("enospc-in-logs (untrusted, corroboration only)", bool(disk_errors) or None, 0, "ENOSPC seen in logs",
-              trusted=False),
+        Check("enospc-in-logs (untrusted, corroboration only)", bool(disk_errors) or None, 0,
+              "ENOSPC seen in logs" if disk_errors else "no ENOSPC in the logs", trusted=False),
     ])
     if f.get("log_level") == "DEBUG":
         h2.actions.append(("set_log_level", {"level": "INFO"}, "set api log level back to INFO"))
@@ -252,18 +243,23 @@ def diagnose(ev: Evidence) -> list[Hypothesis]:
     # ---------------------------------------------------------------- H6: a configuration change broke it
     # The same causal rule as H1, for config instead of code: a feature flag on the api was flipped before the
     # symptom (by someone other than NIGHTSHIFT), the api is upstream of it, nothing further upstream fails.
-    flips = [c for c in changes if c.get("kind") == "flag" and c.get("flag") in flag_catalog
+    # Only FEATURE flags can be a cause. A mitigation flag (degraded_payments) is what on-call turns on and off
+    # around incidents; reverting it would undo a human's mitigation.
+    flips = [c for c in changes if c.get("kind") == "flag" and FLAG_KIND.get(c.get("flag")) == "feature"
              and onset - CAUSAL_WINDOW_S <= c["ts"] <= onset + 5 and not str(c.get("actor", "")).startswith("nightshift")]
     flip = flips[-1] if flips else None
+    flag_routes = set(FLAG_ROUTES.get(flip["flag"], [])) if flip else set()
     known_before = bool(flip) and isinstance(flip.get("previous"), bool) and flip.get("previous") != flip.get("value")
     h6 = Hypothesis("H6", f"flag {flip['flag']} turned {'on' if flip['value'] else 'off'} broke it" if flip
                     else "a recent configuration change broke it", [
-        Check("flag-change-before-onset", bool(flip), 35,
-              f"{flip['flag']} set to {flip['value']} by {flip.get('actor')} {int(onset - flip['ts'])}s before the symptom"
-              if flip else "no flag change in the 15 minutes before the symptom", ev.ids("change log"), required=True),
-        Check("api-upstream-of-symptom", bool(failing) and upstream_of("api", "edge"), 15,
-              f"failing routes {sorted(failing)} are served by api, where the flag lives" if failing
-              else "no route is failing", ev.ids("loadgen SLI"), required=True),
+        Check("flag-change-just-before-onset", bool(flip) and onset - flip["ts"] <= CAUSE_PROXIMITY_S, 35,
+              (f"{flip['flag']} set to {flip['value']} by {flip.get('actor')} {int(onset - flip['ts'])}s before the symptom"
+               + ("" if onset - flip["ts"] <= CAUSE_PROXIMITY_S else f": over {CAUSE_PROXIMITY_S}s of healthy service since"))
+              if flip else "no feature-flag change in the 15 minutes before the symptom", ev.ids("change log"), required=True),
+        # The flag catalogue (trusted) says which routes each flag changes: the failing ones must be among them.
+        Check("failing-routes-are-the-flags", bool(failing) and bool(flag_routes) and failing <= flag_routes, 15,
+              f"failing routes {sorted(failing)} are routes {flip['flag']} changes (flag catalogue: {sorted(flag_routes)})"
+              if flip and failing else "no flag whose routes match the failing ones", ev.ids("loadgen SLI"), required=True),
         Check("errors-come-from-the-api", live_errors > 0, 20,
               f"the live api process returned {live_errors} server error(s) in 60s (platform counters)" if live_errors
               else "the live api process reports no errors", ev.ids("api health")),

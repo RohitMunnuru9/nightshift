@@ -30,7 +30,7 @@
 
 | Mode | Planner | Reads untrusted text | Cost | Use |
 |---|---|---|---|---|
-| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | about $0.05 per incident (measured: `eval/RESULTS.md`) | best decisions; demo |
+| `LLM=claude` | `claude-opus-5-5`, adaptive thinking, effort high, reasoning summary on the dashboard | `claude-haiku-5-5`, no tools, structured output | about $0.06 per incident (measured: `eval/RESULTS.md`) | best decisions; demo |
 | `LLM=ollama` | `qwen2.5:3b` (local) picks one of the code-built options | same local model, JSON-schema constrained | $0 | runs offline on a 16 GB laptop with no GPU |
 | `LLM=fake` | deterministic rules | deterministic rules | $0 | tests and CI |
 
@@ -73,6 +73,8 @@ Claude Opus 5.5 and Claude Haiku 5.5 (Anthropic API) in Claude mode; qwen2.5:3b 
 - **Less context, better answers.** Datadog's Bits AI SRE team found more raw telemetry made answers worse; NIGHTSHIFT gives the planner compact, code-written evidence and lets it ask for detail.
 - **Roll back now, fix forward later.** After a bad deploy is rolled back, the planner model drafts the code change the broken release needs, from its diff and error signatures. The draft goes into the incident report and the morning email points to it. It is never applied (no tool could), and code withholds a draft that adds network calls, shell, eval, secrets or URLs, because it was written from untrusted text.
 - **Config changes are causes too.** A feature flag flipped before the symptom is diagnosed like a deploy (changed before, upstream, nothing further upstream failing) and reverted to the value the change log recorded before it.
+- **It remembers.** Each closed incident is recorded per system (cause, actions, whether they were verified). The next incident with the same cause shows "seen N times, last fixed by X (verified)" as trusted evidence. It informs the planner and the human; it never changes a confidence.
+- **Reports a human can audit.** The report's timeline cites the trace event number of every step, and a prevention section suggests what would stop the cause recurring.
 - **Escalation is a correct outcome.** When no hypothesis is validated, the agent does nothing to the system and sends the evidence packet.
 - **A message never triggers remediation.** Emails to the on-call address (the Mailpit inbox in the sandbox) are watched as UNTRUSTED intake: with the service healthy they are triaged, red-flagged and recorded without paging anyone; during an incident they are attached as evidence. Only measurements open and justify actions.
 - Decision records: [docs/decisions/](docs/decisions/).

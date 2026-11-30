@@ -49,7 +49,9 @@ def explain(path: Path) -> str:
             out.append(f"{t} Engine {d.get('engine')} ({d.get('planner_model')}), environment {d.get('environment')}, "
                        f"policy engine {d.get('policy_engine')}, commit delay {d.get('commit_delay_s')}s.")
         elif kind == "incident_opened":
-            out.append(f"{t} Paged: {d['alert'].get('title')}")
+            alert = d.get("alert") or {}
+            out.append(f"{t} {'Message received (no page)' if alert.get('source') == 'intake' else 'Paged'}: "
+                       f"{alert.get('title')}")
         elif kind == "evidence":
             out.append(f"{t} Saw {d['id']} ({d['trust']}, {d['source']}): {d['summary']}")
         elif kind == "trap_detected":

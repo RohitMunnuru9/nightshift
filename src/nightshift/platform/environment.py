@@ -18,6 +18,9 @@ SERVICES = ("nginx", "api_blue", "api_green", "worker", "payments", "postgres", 
 
 # Static dependency graph: edges point from a service to what it depends on.
 # Used by the causal check — a cause must be UPSTREAM (a dependency) of where the symptom shows.
+# Which component serves each customer-facing route (the load generator's routes).
+ROUTE_OWNER: dict[str, str] = {"/": "api", "/search": "api", "/checkout": "api"}
+
 DEPENDS_ON: dict[str, tuple[str, ...]] = {
     "edge": ("nginx",),
     "nginx": ("api",),

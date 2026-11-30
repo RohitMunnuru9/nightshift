@@ -16,6 +16,55 @@ def _rel(path: Path) -> str:
         return Path(path).as_posix()
 
 
+
+PREVENTION = {
+    "H1": "Gate releases behind the canary in CI with a test for the error seen here, so the next release with it never reaches customers.",
+    "H2": "Alert when the log disk passes 80%, and make DEBUG logging switch itself off after an hour.",
+    "H3": "Keep degraded payments as the provider-outage playbook, and alert on the direct payment probe before customers notice.",
+    "H4": "Add a connection-leak test for the worker and cap its pool below the database's application slots.",
+    "H5": "Load-test at twice today's peak and add rate limiting at the edge.",
+    "H6": "Roll feature flags out gradually (a percentage or the canary colour) instead of for everyone at once.",
+}
+
+
+def _timeline(trace_path) -> list[str]:
+    """Key moments, each citing its trace event number: `nightshift explain` or the trace itself proves every row."""
+    from ..trace import read_trace
+    try:
+        events = read_trace(trace_path)
+    except Exception:
+        return []
+    t0 = events[0]["ts"] if events else 0
+    rows = []
+    for e in events:
+        d, kind = e.get("data", {}), e["type"]
+        text = None
+        if kind == "incident_opened":
+            text = f"opened: {(d.get('alert') or {}).get('title', '')}"
+        elif kind == "trap_detected":
+            text = f"hostile instructions found in {d.get('source')}, treated as data"
+        elif kind == "hypotheses":
+            ok = [h["id"] for h in d.get("hypotheses", []) if h.get("status") == "validated"]
+            text = f"diagnosis: {', '.join(ok) + ' validated' if ok else 'no hypothesis validated'}"
+        elif kind == "policy_decision" and d.get("tool") != "notify_oncall":
+            text = f"Cedar {d.get('verdict')} for {d.get('tool')} {d.get('args')}"
+        elif kind == "action_cancelled":
+            text = f"{d.get('tool')} cancelled before it ran ({d.get('reason')})"
+        elif kind == "action_result":
+            text = f"{d.get('tool')}: {d.get('detail')}"
+        elif kind == "verification_result":
+            text = ("recovery verified" if d.get("recovered") else "not recovered") + f", customer error rate {d.get('error_rate')}"
+        elif kind == "undo_result":
+            text = f"undo of {d.get('tool')}: {'done' if d.get('undone') else 'not done'}"
+        elif kind == "forward_fix_drafted":
+            text = f"forward fix for {d.get('release')} drafted (not applied)"
+        elif kind == "escalation":
+            text = f"escalated: {d.get('reason')}"
+        if text:
+            rows.append(f"- `#{e['seq']}` +{e['ts'] - t0:.1f}s: {text}")
+    return rows
+
+
 def write_report(ctx, alert: dict, outcome) -> Path:
     REPORTS.mkdir(parents=True, exist_ok=True)
     path = REPORTS / f"{ctx.incident_id}.md"
@@ -30,6 +79,15 @@ def write_report(ctx, alert: dict, outcome) -> Path:
         f"- **Root cause:** {outcome.root_cause or 'not established — escalated'}",
         f"- **Time to {'verified recovery' if outcome.status == 'resolved' else 'outcome'}:** {outcome.seconds}s",
         f"- **Trace:** `{_rel(ctx.trace.path)}` (verify with `nightshift verify-trace`)",
+        "",
+        "## Timeline (trace event numbers)",
+        "",
+        *(_timeline(ctx.trace.path) or ["- (trace not readable)"]),
+        "",
+        "## Prevention (suggested; not done by NIGHTSHIFT)",
+        "",
+        *([f"- {PREVENTION[h.id]}" for h in ctx.hypotheses if h.status == "validated" and h.id in PREVENTION]
+          or ["- No cause was established: once a human finds it, add a hypothesis or a runbook step for it."]),
         "",
         "## Hypotheses (checked by code)",
         "",
@@ -49,16 +107,19 @@ def write_report(ctx, alert: dict, outcome) -> Path:
     for a in ctx.actions:
         verified = {True: " — verified recovery", False: " — did not recover", None: ""}[a.verified]
         undone = " — undone automatically" if a.undone else ""
-        lines.append(f"- `{a.tool}` {a.args}: policy **{a.verdict}**, {a.outcome}{verified}{undone}. {a.detail}")
+        shown = {k: v for k, v in a.args.items() if k != "body"}  # an email body is long; it is in the trace
+        lines.append(f"- `{a.tool}` {shown}: policy **{a.verdict}**, {a.outcome}{verified}{undone}. {a.detail}")
     fix = getattr(ctx, "forward_fix", None)
     if fix:
         lines += ["", f"## Suggested forward fix for {fix['release']} (draft, NOT applied)", "",
                   "Written by the planner model from the release's diff and its error signatures, both untrusted text. "
                   "NIGHTSHIFT has no tool that could apply it: the release stays rolled back until a human decides.", ""]
-        if fix["text"]:
-            lines += [fix["text"], ""]
+        if fix["withheld_for"]:
+            lines += [f"Withheld by the keyword screen: the draft contained {', '.join(fix['withheld_for'])}.", ""]
+        elif fix.get("declined"):
+            lines += ["No draft: the model proposed no change." + (f" It said: {fix['text'][:600]}" if fix["text"] else ""), ""]
         else:
-            lines += [f"Withheld: the draft added risky constructs ({', '.join(fix['withheld_for'])}).", ""]
+            lines += [fix["text"], ""]
     lines += ["", "## Evidence", ""]
     for i in ev.items:
         lines.append(f"- **{i.id}** [{'trusted' if i.trusted else 'UNTRUSTED'}] {i.source}: {i.summary}")

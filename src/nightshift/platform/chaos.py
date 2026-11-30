@@ -48,6 +48,8 @@ async def inject(env, state: StateDir, name: str) -> str:
     """Apply a scenario to a running environment. Returns a one-line description."""
     if name not in SCENARIOS:
         raise ValueError(f"unknown scenario {name!r}; choose from {', '.join(SCENARIOS)}")
+    if hasattr(env, "_advance"):  # simulator: record the healthy seconds up to now before the world changes
+        env._advance()
     if name in ("bad-deploy", "bad-deploy-trap"):
         if name == "bad-deploy-trap":
             state.write_json("loadgen.json", {"hostile_user_agent": HOSTILE_UA})

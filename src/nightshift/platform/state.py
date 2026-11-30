@@ -104,7 +104,8 @@ class StateDir:
 
     # ---- lifecycle --------------------------------------------------------
     def reset(self) -> None:
-        """Healthy baseline: both colours on v1.4.1, blue serving, no faults, empty change log."""
+        """Healthy baseline: both colours on v1.4.1, blue serving, no faults; the change log's last entry is the
+        v1.4.1 deploy two hours ago."""
         self.path.mkdir(parents=True, exist_ok=True)
         (self.path / "nginx").mkdir(exist_ok=True)
         for name, data in DEFAULTS.items():
@@ -115,5 +116,9 @@ class StateDir:
         (self.path / "changes.jsonl").write_text("", encoding="utf-8")
         (self.path / "status_posts.jsonl").write_text("", encoding="utf-8")
         (self.path / "nightshift_action_history.json").unlink(missing_ok=True)
-        self.record_change("deploy", "api", "v1.4.1 serving on blue (baseline)", "ci-pipeline",
-                           version="v1.4.1", colour="blue")
+        (self.path / "nightshift_incident_memory.jsonl").unlink(missing_ok=True)
+        # The shop has been running v1.4.1 for two hours (it replaced v1.4.0): a stable system, as before a real
+        # incident. Recording the reset itself as a deploy seconds before every fault put a fake "change on our
+        # side" into every scenario (near miss 17).
+        self.record_change("deploy", "api", "v1.4.1 serving on blue (replaced v1.4.0)", "ci-pipeline",
+                           version="v1.4.1", previous_version="v1.4.0", colour="blue", ts=round(time.time() - 7200, 3))

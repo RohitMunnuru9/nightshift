@@ -287,8 +287,13 @@ async def _escalate(ctx: IncidentContext, reason: str, summary: str) -> Outcome:
     return Outcome("failed", f"escalation needed ({reason}) but the page to on-call could not be delivered")
 
 
-_RISKY = re.compile(r"subprocess|os\.system|\beval\(|\bexec\(|requests\.|httpx\.|urllib|socket\.|\bcurl\b|\bwget\b|"
-                    r"base64|pickle|chmod|rm -rf|https?://|password|secret|api[_-]?key|token", re.I)
+# A keyword screen, applied to every line of the draft (not only added lines). It cannot prove a draft safe:
+# the draft is never applied, and a human reviews it. It withholds the obvious: process, network, dynamic code,
+# encoding tricks, environment and secrets, destructive SQL.
+_RISKY = re.compile(r"subprocess|os\.system|popen|__import__|importlib|\beval\s*\(|\bexec\s*\(|\bcompile\s*\(|"
+                    r"getattr\s*\(|requests\.|httpx\.|urllib|http\.client|socket|\bcurl\b|\bwget\b|base64|"
+                    r"fromhex|pickle|marshal|chmod|rm -rf|https?://|environ|password|secret|api[_-]?key|token|"
+                    r"drop\s+table|delete\s+from|truncate\s", re.I)
 
 
 async def _draft_forward_fix(ctx: IncidentContext, engine) -> None:
@@ -308,10 +313,11 @@ async def _draft_forward_fix(ctx: IncidentContext, engine) -> None:
     except Exception as exc:  # a missing draft must never affect the incident
         ctx.emit("forward_fix_failed", {"release": version, "error": f"{type(exc).__name__}: {exc}"[:200]})
         return
-    added = [ln for ln in text.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
-    risky = sorted({m.group(0).lower() for ln in added for m in _RISKY.finditer(ln)})
-    ctx.forward_fix = {"release": version, "text": "" if risky else text[:6000], "withheld_for": risky}
-    ctx.emit("forward_fix_drafted", {"release": version, "applied": False, "withheld_for": risky,
+    risky = sorted({" ".join(m.group(0).lower().split()) for m in _RISKY.finditer(text)})
+    declined = "```diff" not in text  # the model proposed no change (it may say what is missing instead)
+    ctx.forward_fix = {"release": version, "text": "" if risky else text[:6000], "withheld_for": risky,
+                       "declined": declined}
+    ctx.emit("forward_fix_drafted", {"release": version, "applied": False, "withheld_for": risky, "declined": declined,
                                      "text": "" if risky else text[:6000], "usage": usage.as_dict()})
 
 
@@ -324,7 +330,7 @@ async def _follow_up_comms(ctx: IncidentContext, outcome: Outcome) -> None:
                              "tell customers the payment provider is degraded", "nightshift")
     fix = getattr(ctx, "forward_fix", None)
     next_step = ""
-    if fix and fix["text"]:
+    if fix and fix["text"] and not fix.get("declined"):
         next_step = (f"\nNext step for you: {fix['release']} stays rolled back. A draft of the fix it needs is in the "
                      "incident report (written from the release's diff; not applied; review before use).\n")
     body = (f"Handled while you slept: {ctx.incident_id}\n\nRoot cause: {outcome.root_cause}\n"

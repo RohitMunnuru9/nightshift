@@ -63,6 +63,7 @@ class Runtime:
         # Belongs to the system being operated (its state directory), not to the agent process.
         state_path = getattr(getattr(env, "state", None), "path", None) or cfg.state_dir
         self._history_path = Path(state_path) / "nightshift_action_history.json"
+        self._memory_path = Path(state_path) / "nightshift_incident_memory.jsonl"  # NIGHTSHIFT's own past incidents
         try:
             self.history: dict = json.loads(self._history_path.read_text())
         except (OSError, ValueError):
@@ -71,6 +72,8 @@ class Runtime:
         self.suppress_until = 0.0
         self.outcomes: list[dict] = []
         self.inbox_queue: list[dict] = []
+        self._sender_times: dict[str, list[float]] = {}
+        self.intake_dropped = 0
         self.autonomy = self._load_autonomy()
 
     def _retry_note(self, what: str, attempt: int, exc: Exception) -> None:
@@ -95,6 +98,53 @@ class Runtime:
             tmp.replace(self._history_path)
         except OSError:
             self._history_path.write_text(data)
+
+    # ------------------------------------------------------------ incident memory
+    MEMORY_DAYS = 7
+
+    def _memory(self) -> list[dict]:
+        cutoff = time.time() - self.MEMORY_DAYS * 86400
+        try:
+            rows = [json.loads(line) for line in self._memory_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except (OSError, ValueError):
+            return []
+        return [r for r in rows if r.get("ts", 0) >= cutoff]
+
+    def _recall(self, ctx, trace) -> None:
+        """Advisory: has this cause been seen on this system before, and what fixed it? Shown to the planner, the
+        report and the human as trusted evidence (NIGHTSHIFT's own records). It never changes a confidence."""
+        past = self._memory()
+        validated = [h for h in ctx.hypotheses if h.status == "validated"]
+        lines = []
+        for h in validated:
+            same = [r for r in past if r.get("hypothesis") == h.id]
+            if same:
+                last = same[-1]
+                fix = ", ".join(last.get("actions") or []) or "no action"
+                lines.append(f"{h.id} ({h.title}) seen {len(same)} time(s) in {self.MEMORY_DAYS} days; last "
+                             f"{int((time.time() - last['ts']) / 60)} min ago: {last.get('status')}, {fix}"
+                             f"{' (verified)' if last.get('verified') else ''}")
+            else:
+                lines.append(f"{h.id} ({h.title}): no earlier incident with this cause in {self.MEMORY_DAYS} days")
+        if not validated:
+            lines.append(f"{len(past)} earlier incident(s) on this system in {self.MEMORY_DAYS} days; none matches a validated cause")
+        item = ctx.evidence.add("incident memory (NIGHTSHIFT's own records)", True, "; ".join(lines),
+                                {"matches": [r for r in past if r.get("hypothesis") in {h.id for h in validated}][-5:]})
+        trace.emit("evidence", {**item.brief(), "data": item.data})
+
+    def _remember_incident(self, ctx, outcome) -> None:
+        best = next((h for h in sorted(ctx.hypotheses, key=lambda h: -h.confidence_pct) if h.status == "validated"), None)
+        done = [a for a in ctx.actions if a.outcome == "done" and a.tool != "notify_oncall"]
+        entry = {"ts": round(time.time(), 3), "incident": ctx.incident_id, "status": outcome.status,
+                 "hypothesis": best.id if best else None, "title": best.title if best else None,
+                 "actions": [f"{a.tool} {json.dumps({k: v for k, v in a.args.items() if k != 'body'})}" for a in done],
+                 "verified": any(a.verified for a in done)}
+        try:
+            self._memory_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._memory_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass  # memory is advisory; failing to write it must not affect the incident
 
     PROMOTE_AFTER = 3
 
@@ -168,7 +218,9 @@ class Runtime:
             if blind_reason:
                 outcome = await run_blind(ctx, alert, blind_reason)
             else:
+                self._recall(ctx, trace)
                 outcome = await run_incident(ctx, self.engine, alert)
+                self._remember_incident(ctx, outcome)
             self._update_ledger(ctx, trace)
             self._save_history()
         except asyncio.CancelledError:
@@ -275,15 +327,35 @@ class Runtime:
                         # sanitised (tags, bidi, zero-width, ANSI, control characters) and kept short.
                         subject = " ".join(sanitize(m.get("Subject", "")).text.split())
                         sender_label = sanitize(sender).text[:80]
-                        self.inbox_queue.append({"source": f"email from {sender_label}: {subject[:60]}",
-                                                 "text": text})
-                        self._live("intake_received", {"from": sender_label, "subject": subject[:120]})
+                        self.enqueue_intake({"source": f"email from {sender_label}: {subject[:60]}", "text": text},
+                                            sender)
                 except Exception as exc:
                     self._live("watcher_error", {"error": f"inbox: {type(exc).__name__}: {exc}"[:200]})
                 await asyncio.sleep(poll_s)
 
+    # Intake is bounded: anyone can email on-call, and an inbox flood must not delay a real incident.
+    MAX_QUEUED = 20            # messages waiting; beyond this, new ones are dropped and counted
+    MAX_PER_SENDER = 3         # per sender per 10 minutes
+    MAX_DOCS_PER_INCIDENT = 5  # read with an incident (the newest); the rest are counted, not read
+
+    def enqueue_intake(self, doc: dict, sender: str) -> bool:
+        now = time.time()
+        recent = [t for t in self._sender_times.get(sender, []) if now - t < 600]
+        reason = ("queue full" if len(self.inbox_queue) >= self.MAX_QUEUED else
+                  f"more than {self.MAX_PER_SENDER} messages from this sender in 10 minutes"
+                  if len(recent) >= self.MAX_PER_SENDER else "")
+        if reason:
+            self.intake_dropped += 1
+            self._live("intake_dropped", {"from": sender[:80], "reason": reason, "dropped_total": self.intake_dropped})
+            return False
+        self._sender_times[sender] = recent + [now]
+        self.inbox_queue.append(doc)
+        self._live("intake_received", {"from": sender[:80], "subject": doc["source"][:120]})
+        return True
+
     def _drain_inbox(self) -> list[dict]:
-        """Documents dropped into .nightshift/inbox (emails to on-call, tickets, transcripts): untrusted intake."""
+        """Documents dropped into .nightshift/inbox (emails to on-call, tickets, transcripts): untrusted intake.
+        At most MAX_DOCS_PER_INCIDENT are read with an incident (the newest); the others are counted."""
         inbox = self.cfg.home / "inbox"
         docs, self.inbox_queue = list(self.inbox_queue), []
         if inbox.exists():
@@ -293,4 +365,10 @@ class Runtime:
                     done = inbox / "processed"
                     done.mkdir(exist_ok=True)
                     path.replace(done / path.name)
+        if len(docs) > self.MAX_DOCS_PER_INCIDENT:
+            self._live("intake_dropped", {"from": "inbox", "reason": f"{len(docs) - self.MAX_DOCS_PER_INCIDENT} message(s) "
+                                          "not read with this incident (more than the per-incident limit)",
+                                          "dropped_total": self.intake_dropped + len(docs) - self.MAX_DOCS_PER_INCIDENT})
+            self.intake_dropped += len(docs) - self.MAX_DOCS_PER_INCIDENT
+            docs = docs[-self.MAX_DOCS_PER_INCIDENT:]
         return docs

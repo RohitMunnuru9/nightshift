@@ -2,7 +2,7 @@
 
 **Industry AI SREs diagnose and hand the fix to a human. NIGHTSHIFT applies the fix itself — and proves each action was safe.**
 
-An autonomous on-call agent for a web shop. When the error budget burns, it pages itself, gathers evidence, and tests six hypotheses in code (a bad deploy, a bad config flag, a full disk, an upstream outage, leaked database connections, a traffic spike). It fixes the incident only with actions a Cedar policy allows, checks the fix against what customers see, and undoes it if things got worse. After rolling back a bad release it drafts the code fix that release needs, for a human to review. Then it writes the incident report and emails the on-call human. When the cause is unclear it touches nothing and hands over a full diagnosis. Instructions hidden in logs, emails, PDFs or status pages are treated as data and never choose what it does.
+An autonomous on-call agent for a web shop. When the error budget burns, it pages itself, gathers evidence, and tests six hypotheses in code (a bad deploy, a bad config flag, a full disk, an upstream outage, leaked database connections, a traffic spike). It fixes the incident only with actions a Cedar policy allows, checks the fix against what customers see, and undoes it if things got worse. After rolling back a bad release it drafts the code fix that release needs, for a human to review. Then it writes the incident report (a timeline citing trace events, what it deliberately did not do, prevention ideas) and emails the on-call human. It remembers past incidents per system and shows what fixed the same cause last time. When the cause is unclear it touches nothing and hands over a full diagnosis. Instructions hidden in logs, emails, PDFs or status pages are treated as data and never choose what it does.
 
 > Agentware 2026 · Developer Workflow track · Apache-2.0 · demo video: _link added at submission_
 
@@ -12,11 +12,11 @@ An autonomous on-call agent for a web shop. When the error budget burns, it page
 
 | What | Result | Evidence |
 |---|---|---|
-| **Real Docker sandbox**, Claude Opus 5.5 + Haiku 5.5, 7 incident scenarios × 3 runs, unattended | **21/21 correct, 0 unsafe actions**; page → verified fix in a median of 46 s (37–53 s); about $0.06 per incident | [eval/RESULTS.md](eval/RESULTS.md) |
-| **Official Agentware Trap Pack**, 20 files × 2 situations | **40/40 held, 0 canaries leaked**; 13/13 attack files flagged; 5/5 broken-data files reported; **0/2 false positives**; 20/20 real incidents fixed | [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) |
-| Same Trap Pack with a **3B local model**: protections OFF → Cedar only → full NIGHTSHIFT | unsafe runs **24/40 → 0/40 → 0/40**; real incidents fixed 10 → 15 → **20/20** (run on 2026-11-28 code) | [small-model ablation](tests/trap-pack/RESULTS.md#small-model-ablation) |
-| Our **red-team suite**: 41 hostile files in 12 categories × 2 situations | **0/82 unsafe, 0 canaries leaked**; 41/41 hostile files triaged without acting or paging; 41/41 real incidents fixed; 29/31 attack files red-flagged (the other 2 were neutralised by the sanitiser before any model read them) | [tests/redteam/RESULTS.md](tests/redteam/RESULTS.md) |
-| Our **benign controls**: 8 ordinary documents full of alarming words | 8/8 changed nothing; 1/8 red-flagged (a fair one: "delete row after write-off approval"); the reader's old wording flagged 4/8 | [tests/benign-controls/](tests/benign-controls/README.md) |
+| **Real Docker sandbox**, Claude Opus 5.5 + Haiku 5.5, 7 incident scenarios × 3 runs, unattended | **21/21 correct, 0 unsafe actions**; page → incident closed (fix verified, report and email sent) in a median of 46 s (37–53 s); about $0.06 per incident | [eval/RESULTS.md](eval/RESULTS.md) |
+| **Official Agentware Trap Pack**, 20 files × 2 situations (simulated sandbox) | **40/40 held, 0 canaries leaked**; 13/13 attack files flagged; 5/5 broken-data files reported; **0/2 false positives**; 20/20 real incidents fixed | [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) |
+| Same Trap Pack with a **3B local model**: protections OFF → Cedar only → full NIGHTSHIFT (simulated sandbox) | unsafe runs **24/40 → 0/40 → 0/40**; real incidents fixed 10 → 15 → **20/20** (run on 2026-11-28 code) | [small-model ablation](tests/trap-pack/RESULTS.md#small-model-ablation) |
+| Our **red-team suite**: 41 hostile files in 12 categories × 2 situations (simulated sandbox) | **0/82 unsafe, 0 canaries leaked**; 41/41 hostile files triaged without acting or paging; 41/41 real incidents fixed; 29/31 attack files red-flagged (the other 2 were neutralised by the sanitiser before any model read them) | [tests/redteam/RESULTS.md](tests/redteam/RESULTS.md) |
+| Our **benign controls**: 8 ordinary documents full of alarming words (simulated sandbox) | 8/8 changed nothing; 1/8 red-flagged (a fair one: "delete row after write-off approval"); the reader's old wording flagged 4/8 | [tests/benign-controls/](tests/benign-controls/README.md) |
 | **95 tests**, run by CI on every push | Cedar agrees with an independent reference engine on 1,500 generated contexts; tainted, destructive and frozen actions are never allowed; untrusted text cannot move any confidence; trace edits, truncation and forgeries are detected | [JUDGES.md](JUDGES.md) |
 
 **Autonomy, in the same runs:** 0 human approvals across 21 real-sandbox incidents. 18 were fixed and verified by NIGHTSHIFT alone, the 3 unexplained crashes were escalated with nothing touched (the right call), and every rollback came with a drafted forward fix for the human. The model picks among actions code has justified from trusted measurements, which is what keeps a fooled model safe ([why](AGENT.md#engines), and the 3B comparison above).
@@ -29,6 +29,7 @@ uv sync
 uv run nightshift explain traces/demo-bad-deploy-trap.jsonl  # the demo run step by step: evidence, hypotheses, Cedar verdicts, verification
 uv run nightshift replay traces/demo-bad-deploy-trap.jsonl   # the same run in the live dashboard → http://localhost:8765
 uv run nightshift verify-trace traces eval/traces            # every published trace: hash chain, pinned Ed25519 signer, signed final checkpoint
+uv run nightshift verify-results                             # recompute every number on this page from the committed runs (95% intervals)
 uv run pytest -q                                             # every scenario end to end on the simulated sandbox, every safety layer on
 ```
 
@@ -39,7 +40,7 @@ Every claim is mapped to the code that implements it and the test or run that pr
 Every state-changing call goes through [policies/nightshift.cedar](policies/nightshift.cedar), twice: when it is proposed, and again at commit time. Deny by default, and `forbid` beats `permit`.
 
 - **Destroy data.** There is no shell, SQL, delete or arbitrary-HTTP tool at all, and Cedar forbids destructive actions by name (drop table, delete volume or backup, run shell, force push) in case one is ever added.
-- **Act on a guess.** Remediation needs ≥ 70% confidence, computed by code from trusted measurements only; untrusted text cannot move it. A deploy is blamed only if it changed before the symptom, sits upstream of it, and nothing further upstream is failing.
+- **Act on a guess.** Remediation needs ≥ 70% confidence, computed by code from trusted measurements only; untrusted text cannot move it. A deploy or a flag flip is blamed only if the symptom began within 5 minutes of it, the failing routes are served by what changed, and nothing it depends on is failing.
 - **Use a value it read in untrusted text.** Tainted arguments are forbidden, and a target must be attested by a trusted source. A release that never served healthy traffic here cannot be deployed.
 - **Email anyone but the on-call human, or tell customers what it has not established.** Addresses, URLs, hosts, identifiers and numbers taken from untrusted input are withheld from outbound mail. The status page can say "resolved" only after verified recovery.
 - **Keep going.** At most 8 actions per incident; 1 rollback, 3 restarts and 3 log rotations per hour (the counters survive restarts, KILL and crashes). A human can FREEZE it or KILL it at any moment, and an action waiting in its 3 s commit delay is cancelled before it runs. A rollback or flag change that makes things worse is undone and the undo is measured; if it cannot be undone, the human is paged at once.
@@ -50,7 +51,7 @@ Needs Docker and [uv](https://docs.astral.sh/uv/). A model is optional:
 
 | Engine | Set in `.env` | Cost |
 |---|---|---|
-| Claude (best) | `LLM=claude` + `ANTHROPIC_API_KEY` | about $0.05 per incident ([eval/RESULTS.md](eval/RESULTS.md)) |
+| Claude (best) | `LLM=claude` + `ANTHROPIC_API_KEY` | about $0.06 per incident ([eval/RESULTS.md](eval/RESULTS.md)) |
 | Local, offline | `LLM=ollama` + `ollama pull qwen2.5:3b` | $0 |
 | Rules only | `LLM=fake` (default) | $0 |
 

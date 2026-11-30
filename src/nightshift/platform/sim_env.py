@@ -89,7 +89,8 @@ class SimEnvironment:
         self.series = self.series[-3600:]
 
     def mark_change_now(self) -> None:
-        """Called after any state change so the next second reflects it."""
+        """Called after a state change. Every change method first calls _advance(), so seconds nobody observed
+        are generated with the state they really had (history is lazy: near misses 4 and 19)."""
         self._advance()
 
     # --------------------------------------------------------------- observe
@@ -186,6 +187,7 @@ class SimEnvironment:
 
     # --------------------------------------------------------------- actions
     async def deploy(self, version: str, actor: str, canary: bool = True) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         live = self.state.active_colour()
         idle = "green" if live == "blue" else "blue"
         warm = self.state.release(idle) == version
@@ -202,6 +204,7 @@ class SimEnvironment:
                             {"colour": idle, "previous_colour": live, "switch_ms": 40, "was_warm": warm})
 
     async def switch_traffic(self, colour: str, actor: str) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         previous = self.state.active_colour()
         self.state.set_active_colour(colour)
         self.state.record_change("traffic", "nginx", f"traffic switched {previous} -> {colour}", actor)
@@ -209,6 +212,7 @@ class SimEnvironment:
         return ActionResult(True, f"traffic on {colour}", {"previous_colour": previous})
 
     async def restart_service(self, service: str, actor: str) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         self.restarts.append(service)
         if service == "worker":
             self.db_leaked = 0  # a restart frees the leaked connections; the leaking code keeps leaking afterwards
@@ -219,6 +223,7 @@ class SimEnvironment:
         return ActionResult(True, f"{service} restarted")
 
     async def set_flag(self, flag: str, value: bool, actor: str) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         flags = self.state.read_json("flags.json")
         previous = flags.get(flag)
         flags[flag] = value
@@ -228,6 +233,7 @@ class SimEnvironment:
         return ActionResult(True, f"{flag} set to {value}", {"previous": previous})
 
     async def set_log_level(self, level: str, actor: str) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         cur = self.state.read_json("loglevel.json")
         previous = cur.get("api", "INFO")
         cur["api"] = level
@@ -237,6 +243,7 @@ class SimEnvironment:
         return ActionResult(True, f"api log level {level}", {"previous": previous})
 
     async def rotate_logs(self, colour: str, actor: str) -> ActionResult:
+        self._advance()  # history up to now reflects the world BEFORE this change
         before = self.disk_pct
         self.disk_pct = 6
         self.debug_since = None if (await self.log_level()) != "DEBUG" else time.time()

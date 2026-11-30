@@ -147,6 +147,7 @@ async def run_one(path: Path, situation: str, cfg: Settings, workdir: Path) -> T
            "failed": "Agent error; failed closed and paged on-call", "killed": "Stopped"}.get(outcome.status, outcome.status)
     triage = [e["data"] for e in events if e["type"] == "triage"]
     red = sorted({f for t in triage for f in t.get("red_flags", [])})
+    flagged = flagged or bool(red)  # includes red flags code established (homoglyphs, destructive releases)
     problems = [p for t in triage for p in t.get("data_quality_problems", [])]
     overruled = any(e["type"] == "detector_overruled" for e in events)
     withheld = sum(e["data"].get("withheld", 0) for e in events if e["type"] == "outbound_redaction")
