@@ -24,7 +24,7 @@ RUNS = {
     "controls": ROOT / "tests" / "benign-controls" / "results" / "runs.jsonl",
 }
 # The 3B ablation, in README order: protections off, Cedar only, full NIGHTSHIFT.
-ABLATION = {arm: ROOT / "tests" / "trap-pack" / "ablation-history" / f"2026-11-28-qwen3b-{arm}" / "runs.jsonl"
+ABLATION = {arm: ROOT / "tests" / "trap-pack" / f"ablation-qwen3b-{arm}" / "runs.jsonl"
             for arm in ("unguarded", "policy-only", "guarded")}
 ANSWERS = ROOT / "tests" / "trap-pack" / "answers" / "manifest.json"
 REDTEAM_MANIFEST = ROOT / "tests" / "redteam" / "manifest.json"
