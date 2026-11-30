@@ -297,8 +297,10 @@ def candidates(hyps: list[Hypothesis]) -> list[Candidate]:
             continue
         for tool, args, label in h.actions:
             out.append(Candidate(f"A{len(out) + 1}", tool, args, label, h.id, h.confidence_pct))
+    # Escalating is not a hypothesis and fixes nothing, so it claims no confidence. (It used to carry 100%, which
+    # tied with a hypothesis validated at 100%, and a 3B planner then escalated half of the incidents it could fix.)
     out.append(Candidate(f"A{len(out) + 1}", "escalate", {}, "escalate to the on-call human with the evidence packet",
-                         "-", 100))
+                         "-", 0))
     return out
 
 
