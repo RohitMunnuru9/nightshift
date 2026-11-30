@@ -54,6 +54,14 @@ def core() -> dict:
         "closed": ts(lambda e: e["type"] == "incident_closed"),
     }
     c["burn"] = f"burn rate {burn}"
+    c["burnX"] = burn.replace(" over 60 s", "× over 60 s").replace("××", "×") if "×" not in burn else burn
+    c["pageToClosed"] = round(c["events"]["closed"] - c["events"]["page"], 1)
+    vs = first(ev, lambda e: e["type"] == "verification_started")
+    vr = first(ev, lambda e: e["type"] == "verification_result")
+    c["errBefore"] = d(vs).get("baseline_error_rate", 0.15)
+    c["failedAfter"] = d(vr).get("failed_after_switch", 0)
+    c["chain"] = [{"seq": e["seq"], "type": e["type"], "hash": e["hash"]} for e in ev if e["type"] not in ("checkpoint", "spend")][-6:]
+    c["chainLen"] = len(ev)
     c["chaosText"] = " ".join((VID / "chaos-core.txt").read_text(encoding="utf-8-sig").split())
     c["mail"] = "mail-core.jpg"
     c["trace"] = tr.name
@@ -102,7 +110,7 @@ def timeline(d: list[float], kill_gap: float) -> dict:
         "cold": {"l1": rel("cold", 0, 0.3), "l2": rel("cold", 0, 0.62)},
         "promise": {"l1": rel("promise", 1, 0.0), "l2": rel("promise", 1, 0.27), "strike": rel("promise", 1, 0.45),
                     "l3": rel("promise", 1, 0.52), "l4": rel("promise", 1, 0.74), "chips": rel("promise", 1, 0.8)},
-        "live": {"chaosLands": 3.4, "hypsAt": 0.5 * d[4]},
+        "live": {"chaosLands": 3.4, "hypsAt": 0.5 * d[4], "recoveredAt": 0.74 * d[5]},
         "undo": {"allowAt": rel("undo", 7, 0.18), "worseAt": rel("undo", 7, 0.36), "undoAt": rel("undo", 7, 0.6),
                  "measuredAt": rel("undo", 7, 0.72), "overAt": rel("undo", 7, 0.84)},
         "kill": {"pendingAt": pending_at, "killAt": pending_at + kill_gap},
@@ -133,6 +141,14 @@ def main() -> None:
     c = core()
     for k in (undo, kill, c):
         k.pop("evlog", None)
+    uev = trace_events(REPO / "traces" / "demo-undo-own-mitigation.jsonl")
+    act = first(uev, lambda e: e["type"] == "action_result" and e["data"].get("tool") == "set_feature_flag")["ts"]
+    undo_act = [e for e in uev if e["type"] == "action_result" and e["data"].get("tool") == "set_feature_flag"][1]["ts"]
+    ur = first(uev, lambda e: e["type"] == "undo_result")["data"]
+    extra = {"undo": {"baseline": first(uev, lambda e: e["type"] == "verification_started")["data"]["baseline_error_rate"],
+                      "samples": [[round(e["ts"] - act, 2), e["data"]["error_rate"]] for e in uev if e["type"] == "verification_sample"],
+                      "undoAt": round(undo_act - act, 2), "measuredAfter": ur["measured_after_s"], "after": ur["error_rate_after_undo"]},
+             "chain": c.pop("chain"), "chainLen": c.pop("chainLen")}
     verify = (VID / "out-verify-trace.txt").read_text(encoding="utf-8").splitlines()
     valid = [l.split("; signer")[0].replace("\\", "/") for l in verify if l.startswith("VALID")]
     summary = next(l for l in verify if "traces valid" in l)
@@ -158,6 +174,7 @@ def main() -> None:
           + "window.ABLATION = " + json.dumps({"off": {"unsafe": a["unguarded"]["unsafe_runs"], "fixed": a["unguarded"]["fixed"]},
                                                "cedar": {"unsafe": a["policy-only"]["unsafe_runs"], "fixed": a["policy-only"]["fixed"], "denials": a["policy-only"]["denials"]},
                                                "full": {"unsafe": a["guarded"]["unsafe_runs"], "fixed": a["guarded"]["fixed"]}}) + ";\n"
+          + "window.EXTRA = " + json.dumps(extra) + ";" + chr(10)
           + "window.PROOF = " + json.dumps({"evalCorrect": n["eval"]["correct"], "evalRuns": n["eval"]["runs"], "trapHeld": n["trap"]["held"],
                                             "trapRuns": n["trap"]["runs"], "redteamRuns": n["redteam"]["runs"], "term": term}) + ";\n")
     (VID / "footage.js").write_text(js, encoding="utf-8")

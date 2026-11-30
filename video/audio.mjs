@@ -89,33 +89,32 @@ for (const [a, z] of drive) {
 // ---------------------------------------------------------------- sound effects on the real cues
 const live = S.live, b = TL.beats, ev = F.core.events, br = b.break;
 const anchors = [[live[0], ev.chaos + 0.3 - (br + TL.live.chaosLands - live[0])], [br + TL.live.chaosLands, ev.chaos + 0.3],
-  [b.page + 0.5, ev.page], [b.act + 1.2, ev.allow], [b.wrap + 0.6, ev.recovered + 0.8], [live[1] - 0.6, ev.closed + 2.5]];
+  [b.page + 0.5, ev.page], [b.act + 1.2, ev.allow], [b.act + TL.live.recoveredAt, ev.recovered], [live[1] - 0.6, ev.closed + 2.5]];
 const vt = (f) => { for (let i = 0; i < anchors.length - 1; i++) { const [v0, f0] = anchors[i], [v1, f1] = anchors[i + 1]; if (f <= f1) return v0 + (f - f0) * (v1 - v0) / (f1 - f0); } return anchors[anchors.length - 1][0]; };
-// cold open
-noise(sfx, 0.1, 1.2, 0.3, { lo: 60, hi: 600, sweep: "up" });
-buzz(1.0, 0.18); buzz(1.32, 0.18);
-typing(TL.cold.l1, 19, 24); typing(TL.cold.l2, 16, 24);
-noise(sfx, S.cold[1] - 0.8, 1.0, 0.5, { lo: 150, hi: 9000, sweep: "up" }); // zoom-out riser
-// promise
-typing(S.promise[0] + TL.promise.l1, 26, 30, 0.07); typing(S.promise[0] + TL.promise.l3, 22, 30, 0.07);
-noise(sfx, S.promise[0] + TL.promise.strike, 0.5, 0.18, { lo: 800, hi: 4000, sweep: "down", shape: "hit" });
-[0, 1, 2, 3].forEach((i) => sine(sfx, S.promise[0] + TL.promise.chips + i * 0.35, 0.3, mtof(79 + i * 2), 0.1, { decay: 0.12 }));
-// chapter cards: impact + typed title; whoosh on the slide out of each card and into each scene
-for (const [k, title] of [["ch1", 18], ["ch2", 21], ["ch3", 26], ["ch4", 25]]) {
-  thump(S[k][0]); typing(S[k][0] + 0.35, title, 32, 0.1); whoosh(S[k][1] - 0.1);
+// cold open: a low rumble, two pager buzzes, an alarm when production goes down
+noise(sfx, 0.1, 1.4, 0.3, { lo: 60, hi: 500, sweep: "up" });
+buzz(S.cold[0] + TL.cold.l1 - 0.05, 0.2); buzz(S.cold[0] + TL.cold.l1 + 0.3, 0.2);
+noise(sfx, S.cold[1] - 0.9, 1.1, 0.45, { lo: 150, hi: 9000, sweep: "up" });
+// promise: the particles assemble into the wordmark
+noise(sfx, S.promise[0] + TL.promise.l3 - 0.4, 1.8, 0.32, { lo: 200, hi: 8000, sweep: "up" });
+chime(S.promise[0] + TL.promise.l3 + 1.2, 0.12);
+// chapter turns: a riser into a soft hit, a whoosh out
+for (const k of ["ch1", "ch2", "ch3", "ch4"]) {
+  noise(sfx, S[k][0] - 0.7, 0.8, 0.22, { lo: 300, hi: 6000, sweep: "up" }); thump(S[k][0] + 0.05); whoosh(S[k][1] - 0.1, 0.4);
 }
-whoosh(S.promise[1] - 0.1); whoosh(S.undo[1] - 0.1); whoosh(S.abl[1] - 0.1, 0.4);
 // live run
-typing(br + 0.7, 40, 22, 0.1);
+whoosh(S.live[0] + 0.2, 0.35);
 noise(sfx, br + TL.live.chaosLands, 0.35, 0.28, { lo: 100, hi: 3000, sweep: "down", shape: "hit" });
 beep(vt(ev.page) + 0.12, 880, 0.24);
-sine(sfx, Math.max(b.diag + 0.6, vt(ev.hostile)), 0.3, 466, 0.12, { decay: 0.12 });
-sine(sfx, b.diag + TL.live.hypsAt + 0.7, 0.6, mtof(81), 0.14, { decay: 0.25 });
-sine(sfx, Math.max(b.act + 0.4, vt(ev.allow)), 0.4, mtof(76), 0.14, { decay: 0.15 });
-for (let i = 0; i < 3; i++) tick(vt(ev.allow) + 0.25 + i * (vt(ev.allow + 3) - vt(ev.allow)) / 3, 0.22);
+const ruled = b.diag + TL.live.hypsAt - 0.4, valid = Math.max(vt(ev.hyps), ruled + 1.6);
+for (let i = 0; i < 6; i++) sine(sfx, b.diag + 0.7 + i * 0.09, 0.2, mtof(72 + i), 0.05, { decay: 0.06 });
+for (let i = 1; i < 6; i++) sine(sfx, ruled + (i - 1) * 0.28, 0.25, mtof(60 - i), 0.12, { decay: 0.1 });
+chime(valid + 0.05, 0.16);
+const gT = [b.act + 0.3, Math.max(b.act + 0.9, vt(ev.allow)), Math.max(b.act + 1.4, vt(ev.allow) + 0.15), Math.max(b.act + 2.4, vt(ev.allow + 3.05)), Math.max(b.act + 3.2, vt(ev.done))];
+gT.forEach((x, i) => sine(sfx, x + 0.3, 0.3, mtof(76 + (i % 2) * 3), 0.1, { decay: 0.12 }));
+for (let i = 0; i < 3; i++) tick(gT[1] + i * (gT[3] - gT[1]) / 3, 0.22);
 chime(vt(ev.recovered) + 0.05, 0.16);
-noise(sfx, Math.max(b.wrap + 2.2, vt(ev.email)) - 0.2, 0.6, 0.35, { lo: 400, hi: 8000, sweep: "up" });
-chime(Math.max(b.wrap + 1.4, vt(ev.closed)) + 0.1, 0.13);
+noise(sfx, b.wrap + 0.3, 0.6, 0.3, { lo: 400, hi: 8000, sweep: "up" });
 // undo
 const U = TL.undo, u0 = S.undo[0];
 sine(sfx, u0 + U.allowAt + 0.1, 0.4, mtof(76), 0.12, { decay: 0.15 });
@@ -126,17 +125,19 @@ sine(sfx, u0 + U.overAt + 0.1, 0.8, mtof(69), 0.14, { decay: 0.4 });
 // kill
 const K = TL.kill, k0 = S.kill[0];
 for (let i = 0; i < 2; i++) tick(k0 + K.pendingAt + i * 0.75, 0.22);
-typing(k0 + K.killAt - 1.2, 22, 24, 0.1);
-kick(sfx, k0 + K.killAt, 0.8); noise(sfx, k0 + K.killAt, 0.4, 0.4, { lo: 100, hi: 2000, sweep: "down", shape: "hit" }); buzz(k0 + K.killAt + 0.05, 0.16);
-// ablation: a swell under each column, ticks while the counters run
+kick(sfx, k0 + K.killAt, 0.85); noise(sfx, k0 + K.killAt, 0.5, 0.45, { lo: 100, hi: 2000, sweep: "down", shape: "hit" }); buzz(k0 + K.killAt + 0.05, 0.16);
+// ablation: a swell per column, ticks as the tiles turn
 TL.abl.cols.forEach((c, i) => { noise(sfx, S.abl[0] + c - 0.2, 1.1, 0.16, { lo: 200, hi: 2500, sweep: "up" });
-  for (let j = 0; j < 8; j++) tick(S.abl[0] + c + j * 0.12, 0.07); sine(sfx, S.abl[0] + c + TL.abl.fixedLag + 0.6, 0.5, mtof(i === 0 ? 62 : 74 + i * 3), 0.1, { decay: 0.2 }); });
-// proof: counters and the typed terminal
+  for (let j = 0; j < (i === 0 ? 14 : 6); j++) tick(S.abl[0] + c + j * 0.07, i === 0 ? 0.09 : 0.05);
+  sine(sfx, S.abl[0] + c + TL.abl.fixedLag + 0.6, 0.5, mtof(i === 0 ? 62 : 74 + i * 3), 0.1, { decay: 0.2 }); });
+// proof: stats land, the chain links, the seal
 const P0 = S.proof[0], PR = TL.proof;
-[PR.s1, PR.s2, PR.s3].forEach((s) => { whoosh(P0 + s + 0.15, 0.25); for (let j = 0; j < 8; j++) tick(P0 + s + 0.1 + j * 0.1, 0.06); });
-typing(P0 + PR.term, Math.min(240, Math.round(PR.cps * (S.proof[1] - S.proof[0] - PR.term - 1))), PR.cps, 0.05);
-// end card: a soft hit and a long tail
-thump(S.end[0] + 0.3); chime(S.end[0] + 1.6, 0.12);
+for (let i = 0; i < 3; i++) { whoosh(P0 + PR.s1 + i * 0.35 + 0.15, 0.22); kick(sfx, P0 + PR.s1 + i * 0.35 + 0.2, 0.25); }
+for (let i = 0; i < 6; i++) tick(P0 + PR.term + 0.55 + i * 0.22, 0.14);
+chime(P0 + PR.term + 0.6 + 6 * 0.22, 0.14);
+// dawn: a long swell as the sun comes up, a soft hit on the wordmark
+noise(sfx, S.end[0] - 0.5, 3.5, 0.3, { lo: 80, hi: 5000, sweep: "up" });
+thump(S.end[0] + 0.4); chime(S.end[0] + 2.0, 0.12);
 
 // ---------------------------------------------------------------- reverb (Schroeder) on music, light on sfx; write WAVs
 function reverb([l, r], wet) {
