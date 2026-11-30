@@ -42,3 +42,5 @@ Commit `5b23a8a`, 2026-11-30 04:42–05:28 UTC (first page to last close), one u
 **Autonomy in these runs:** 0 human approvals in 21 incidents. 18 were fixed and verified by NIGHTSHIFT alone; 3 (the mystery crashes, which nothing explains) were escalated with nothing touched. After each of the 6 bad-deploy rollbacks it also drafted the code fix the broken release needs (in each report, never applied).
 
 *Page → closed* includes the 3 s commit delay, the canary or verification wait (customers must see recovery for several seconds), drafting the forward fix after a rollback, the report and the email. *Fault → page* for disk-full is the time the DEBUG logging needs to fill 48 MB. Recompute these numbers, with 95% intervals, with `uv run nightshift verify-results`.
+
+Later commits change no agent behaviour: documentation, the results pages, the trap runner's file selection (it skips earlier runs' output folders) and the label of inbox events on the dashboard.
