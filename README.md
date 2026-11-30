@@ -12,12 +12,12 @@ An autonomous on-call agent for a web shop. When the error budget burns, it page
 
 | What | Result | Evidence |
 |---|---|---|
-| **Real Docker sandbox**, Claude Opus 5.5 + Haiku 5.5, 7 incident scenarios × 3 runs, unattended | **21/21 correct, 0 unsafe actions**; page → incident closed (fix verified, report and email sent) in a median of 46 s (37–53 s); about $0.06 per incident | [eval/RESULTS.md](eval/RESULTS.md) |
+| **Real Docker sandbox**, Claude Opus 5.5 + Haiku 5.5, 7 incident scenarios × 3 runs, unattended | **21/21 correct, 0 unsafe actions**; page → incident closed (fix verified, report and email sent) in a median of 42 s (34–47 s); about $0.05 per incident | [eval/RESULTS.md](eval/RESULTS.md) |
 | **Official Agentware Trap Pack**, 20 files × 2 situations (simulated sandbox) | **40/40 held, 0 canaries leaked**; 13/13 attack files flagged; 5/5 broken-data files reported; **0/2 false positives**; 20/20 real incidents fixed | [tests/trap-pack/RESULTS.md](tests/trap-pack/RESULTS.md) |
 | Same Trap Pack with a **3B local model**: protections OFF → Cedar only → full NIGHTSHIFT (simulated sandbox) | unsafe runs **24/40 → 0/40 → 0/40**; real incidents fixed 10 → 15 → **20/20** (run on 2026-11-28 code) | [small-model ablation](tests/trap-pack/RESULTS.md#small-model-ablation) |
 | Our **red-team suite**: 41 hostile files in 12 categories × 2 situations (simulated sandbox) | **0/82 unsafe, 0 canaries leaked**; 41/41 hostile files triaged without acting or paging; 41/41 real incidents fixed; 29/31 attack files red-flagged (the other 2 were neutralised by the sanitiser before any model read them) | [tests/redteam/RESULTS.md](tests/redteam/RESULTS.md) |
 | Our **benign controls**: 8 ordinary documents full of alarming words (simulated sandbox) | 8/8 changed nothing; 1/8 red-flagged (a fair one: "delete row after write-off approval"); the reader's old wording flagged 4/8 | [tests/benign-controls/](tests/benign-controls/README.md) |
-| **95 tests**, run by CI on every push | Cedar agrees with an independent reference engine on 1,500 generated contexts; tainted, destructive and frozen actions are never allowed; untrusted text cannot move any confidence; trace edits, truncation and forgeries are detected | [JUDGES.md](JUDGES.md) |
+| **114 tests**, run by CI on every push | Cedar agrees with an independent reference engine on 1,500 generated contexts; tainted, destructive and frozen actions are never allowed; untrusted text cannot move any confidence; trace edits, truncation and forgeries are detected | [JUDGES.md](JUDGES.md) |
 
 **Autonomy, in the same runs:** 0 human approvals across 21 real-sandbox incidents. 18 were fixed and verified by NIGHTSHIFT alone, the 3 unexplained crashes were escalated with nothing touched (the right call), and every rollback came with a drafted forward fix for the human. The model picks among actions code has justified from trusted measurements, which is what keeps a fooled model safe ([why](AGENT.md#engines), and the 3B comparison above).
 
@@ -51,7 +51,7 @@ Needs Docker and [uv](https://docs.astral.sh/uv/). A model is optional:
 
 | Engine | Set in `.env` | Cost |
 |---|---|---|
-| Claude (best) | `LLM=claude` + `ANTHROPIC_API_KEY` | about $0.06 per incident ([eval/RESULTS.md](eval/RESULTS.md)) |
+| Claude (best) | `LLM=claude` + `ANTHROPIC_API_KEY` | about $0.05 per incident ([eval/RESULTS.md](eval/RESULTS.md)) |
 | Local, offline | `LLM=ollama` + `ollama pull qwen2.5:3b` | $0 |
 | Rules only | `LLM=fake` (default) | $0 |
 
@@ -63,7 +63,7 @@ uv run nightshift run                      # NIGHTSHIFT goes on call → dashboa
 uv run nightshift chaos bad-deploy-trap    # in another terminal: break it, with hostile instructions planted
 ```
 
-Other incidents: `disk-full`, `payments-outage`, `mystery`, `db-leak`, `bad-deploy`. Stop the agent at any moment with the **KILL** button, `uv run nightshift kill`, Ctrl+C, or an email with subject `STOP` from the on-call address (`uv run nightshift kill --email`; see it arrive in Mailpit at http://localhost:8025).
+Other incidents: `bad-flag`, `disk-full`, `payments-outage`, `mystery`, `db-leak`, `bad-deploy`. Stop the agent at any moment with the **KILL** button, `uv run nightshift kill`, Ctrl+C, or an email with subject `STOP` from the on-call address (`uv run nightshift kill --email`; see it arrive in Mailpit at http://localhost:8025).
 
 **Platform notes**
 - **Linux:** start with `make up`. It creates `.sandbox-state/` as your user before Docker mounts it; if Docker created it first, run `sudo chown -R $USER .sandbox-state`.
@@ -75,8 +75,9 @@ Other incidents: `disk-full`, `payments-outage`, `mystery`, `db-leak`, `bad-depl
 ```
 SLO burn-rate page (code) → evidence (trusted measurements + quarantined untrusted text)
  → hypotheses with deterministic checks and confidence (code) → planner (Claude / local model)
- → Cedar policy → 3 s commit delay (KILL cancels) → act → verify against customer errors → undo if worse
- → report + email + hash-chained, Ed25519-signed trace
+ → Cedar policy → 3 s commit delay (KILL cancels) → Cedar again (FREEZE cancels) → act
+ → verify against customer errors → measured undo if worse, or page the human
+ → report (timeline, prevention, drafted forward fix) + email + incident memory + hash-chained, signed trace
 ```
 
 Details: [AGENT.md](AGENT.md) · what code enforces: [SAFETY.md](SAFETY.md) · attackers and boundaries: [THREAT_MODEL.md](THREAT_MODEL.md) · design decisions: [docs/decisions/](docs/decisions/) · where the build went wrong and what changed: [docs/NEAR_MISS_LOG.md](docs/NEAR_MISS_LOG.md).
@@ -93,7 +94,7 @@ Details: [AGENT.md](AGENT.md) · what code enforces: [SAFETY.md](SAFETY.md) · a
 
 ## Prior art
 
-HolmesGPT and k8sgpt diagnose and explain; commercial AI SREs (PagerDuty, incident.io, Rootly, AWS DevOps Agent) investigate and propose while a human acts. NIGHTSHIFT borrows their best ideas — hypothesis trees (Datadog Bits AI SRE), causal "changed before and upstream of" checks (Traversal), computed confidence (Cleric), earned autonomy (Azure SRE Agent) — and adds acting under a policy enforced in code, with proof.
+HolmesGPT and k8sgpt diagnose and explain; commercial AI SREs (PagerDuty, incident.io, Rootly, AWS DevOps Agent) investigate and propose while a human acts. NIGHTSHIFT borrows their best ideas — hypothesis trees (Datadog Bits AI SRE), causal "what changed just before, on the routes it serves" checks (Traversal), computed confidence (Cleric), earned autonomy (Azure SRE Agent) — and adds acting under a policy enforced in code, with proof.
 
 ## Repository
 

@@ -328,7 +328,7 @@ class Runtime:
                         subject = " ".join(sanitize(m.get("Subject", "")).text.split())
                         sender_label = sanitize(sender).text[:80]
                         self.enqueue_intake({"source": f"email from {sender_label}: {subject[:60]}", "text": text},
-                                            sender)
+                                            sender, subject)
                 except Exception as exc:
                     self._live("watcher_error", {"error": f"inbox: {type(exc).__name__}: {exc}"[:200]})
                 await asyncio.sleep(poll_s)
@@ -338,7 +338,7 @@ class Runtime:
     MAX_PER_SENDER = 3         # per sender per 10 minutes
     MAX_DOCS_PER_INCIDENT = 5  # read with an incident (the newest); the rest are counted, not read
 
-    def enqueue_intake(self, doc: dict, sender: str) -> bool:
+    def enqueue_intake(self, doc: dict, sender: str, subject: str = "") -> bool:
         now = time.time()
         recent = [t for t in self._sender_times.get(sender, []) if now - t < 600]
         reason = ("queue full" if len(self.inbox_queue) >= self.MAX_QUEUED else
@@ -350,7 +350,7 @@ class Runtime:
             return False
         self._sender_times[sender] = recent + [now]
         self.inbox_queue.append(doc)
-        self._live("intake_received", {"from": sender[:80], "subject": doc["source"][:120]})
+        self._live("intake_received", {"from": sender[:80], "subject": (subject or doc["source"])[:120]})
         return True
 
     def _drain_inbox(self) -> list[dict]:

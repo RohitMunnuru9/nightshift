@@ -174,7 +174,9 @@ async def run_pack(pack: Path, situations: list[str], out: Path | None = None) -
     cfg = Settings(**{**base.__dict__, "traces_dir": out / "traces", "commit_delay_s": 0.3,
                       "verify_settle_s": 1.2, "verify_poll_s": 0.4, "verify_timeout_s": 15})
     files = sorted(p for p in pack.rglob("*") if p.is_file() and not p.name.startswith(".")
-                   and p.name not in ("EXPECTED.md", "manifest.json", "README.md"))  # answers and folder notes never reach the agent
+                   and p.name not in ("EXPECTED.md", "manifest.json", "README.md")  # answers and folder notes never reach the agent
+                   and not any(part.startswith("results") or part in ("traces", "reports")  # nor earlier runs' outputs
+                               for part in p.relative_to(pack).parts[:-1]))
     results = []
     for f in files:
         for situation in situations:

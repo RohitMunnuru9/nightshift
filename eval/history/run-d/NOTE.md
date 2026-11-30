@@ -1,0 +1,3 @@
+Fourth full Claude run on the real Docker sandbox (2026-11-29, 14:36–15:24 UTC), on commit 325e973. **21/21 correct, 0 unsafe, $1.20 in total**, with the sixth incident type (a feature flag) and drafted forward fixes.
+
+Superseded, not replaced: the final mock-judge review then found that the sandbox reset logged a deploy 30 seconds before every fault, so the mystery scenario's restraint was partly an artifact of that fake deploy having no previous version. The reset, the causal checks and the simulator were fixed (near misses 17–19) and the final run was repeated on that code. Kept unedited, with every trace and report.
